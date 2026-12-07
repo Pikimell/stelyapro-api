@@ -7,3 +7,4 @@
 (2026-12-07) - Налаштували npm start зі збіркою та підключенням до віддаленої MongoDB, прибрали Docker-конфігурацію (fix: start API directly with remote MongoDB)
 (2026-12-07) - Прибрали локальний replicaSet=rs0 із віддаленого URI та перевірили підключення до MongoDB (fix: correct remote MongoDB replica set configuration)
 (2026-12-07) - Виправили запуск Lambda Node.js 22 із CommonJS-сумісним JWT та додали перевірку runtime перед деплоєм (fix: restore Lambda CommonJS JWT compatibility)
+(2026-12-07) - Детально описали в README bootstrap адміністратора, login/JWT, ролі, життєвий цикл сесії та інтеграцію фронтенду (docs: explain authentication and authorization flows)
