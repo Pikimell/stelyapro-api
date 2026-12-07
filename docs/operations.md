@@ -168,6 +168,7 @@ Content-Type: application/json
 | JWT_SECRET must contain at least 32 characters | Заповнення environment та довжину secret |
 | Set a valid BOOTSTRAP... | Обидва параметри bootstrap мають бути задані разом; пароль від 12 символів |
 | MongoServerSelectionError / connection refused | Доступність віддаленого кластера, hostname/URI, credentials, replicaSet name та дозволений IP/мережевий доступ Atlas |
+| ReplicaSetNoPrimary, setName: rs0 після переходу на віддалений кластер | Перевірте, чи не залишився локальний replicaSet=rs0 у MONGODB_URI. Використовуйте URI провайдера; для SRV-кластера приберіть успадкований локальний параметр, якщо він не відповідає реальному replica set. Не видаляйте навмисно задану правильну назву replica set |
 | Transaction numbers are only allowed... | Підключення до standalone MongoDB замість replica set |
 | Index conflict / duplicate key при старті | Стан індексів та вже наявні дублікати; автоматичного виправлення даних немає |
 | 401 при правильному паролі | Нормалізований email, active-стан акаунта, дійсність JWT/issuer/audience; bootstrap не скидає пароль існуючого акаунта |
