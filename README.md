@@ -42,6 +42,214 @@ npm start
 
 Основні контракти та приклади: [docs/api.md](docs/api.md). Повний знімок API: [docs/openapi.json](docs/openapi.json).
 
+## Функціональні можливості сервера
+
+Сервер обслуговує два фронтенди: публічний сайт для замовників і внутрішню ERP/адмін-панель для працівників. Обидва використовують один JSON REST API та спільну MongoDB. Самі сторінки сайту й панелі розробляються окремо; backend зберігає дані, перевіряє доступ, виконує розрахунки та бізнес-команди.
+
+Основний робочий цикл: **заявка → клієнт і замовлення → кімнати та заміри → кошторис → погодження → виробництво → складська видача → монтаж → оплата й завершення**. Частина кроків незалежна: наприклад, оплата, статус виїзду та етап замовлення не змінюють один одного автоматично.
+
+| Напрям | Що реалізовано |
+|---|---|
+| ERP-акаунти й доступ | Перший admin через bootstrap, login за email/password, JWT, ролі, деактивація, створення й редагування акаунтів адміністратором |
+| Клієнти | Контактні дані фізичних осіб/компаній, телефон, email, нотатки; пошук, пагінація та сортування. Однаковий телефон дозволений різним клієнтам |
+| Заявки | Публічне приймання форми сайту, ручні заявки, джерело, призначений менеджер, статус і причина втрати; серверний snapshot калькулятора; транзакційна конвертація в замовлення |
+| Замовлення | Згенерований номер, клієнт, адреса, менеджер, примітки, керовані переходи етапів та історія з автором зміни. Оплата обліковується окремо |
+| Кімнати й заміри | Кілька кімнат на замовлення, незмінні версії замірів, rectangle/L-shape/polygon, координати в міліметрах, серверний розрахунок площі, периметра й площі розкрою |
+| Каталог | Категорії та матеріали, закупівельні ціни, роботи й ставки, продажні позиції з композицією матеріалів/робіт, одиницями, ціною та базою розрахунку; деактивація isActive |
+| Попередній калькулятор | Розрахунок за площею, периметром або кількістю на основі активного каталогу; сервер сам бере ціну. Результат попередній і не є погодженим кошторисом |
+| Кошториси | Версії на замовлення, рядки для кімнат, каталожні або ручні позиції, snapshot назви/ціни/собівартості, знижка й підсумки, sent/rejected/accept; незмінність погодженої версії та supersede попередньої |
+| Працівники й бригади | Employee окремо від ERP-акаунта, склад бригад та історія вступу/виходу. Зміна членства не переписує історичні записи |
+| Календар виїздів | Заміри, монтажі й сервісні виїзди, інтервал часу, бригада/працівник, статус і нотатки; фільтри та сортування. Перевірки перетинів бронювання немає |
+| Робочі зміни та виробіток | Відкриття/закриття зміни, одна незакрита зміна на працівника, виконані роботи з кількістю й snapshot ставки; сервер рахує суму виробітку |
+| Склад | Склади, чернетки receipt/issue/return/adjustment з рядками, транзакційне проведення, залишки, запобігання від’ємному балансу, компенсуюче сторнування та мінімальні залишки |
+| Виробництво | Завдання для конкретної версії заміру, матеріал, виконавець, планова/фактична площа, queued/cutting/welding/ready/cancelled. Завершення job не списує склад автоматично |
+| Платежі | Ручний облік payment/refund, метод і статус, дата, примітки; чиста сума оплат, борг і переплата від погодженого кошторису; перевірка суми повернень |
+| Контент сайту | Рішення/типи стель, портфоліо, відгуки та FAQ; чернетки й isPublished, порядок відображення, media портфоліо та cover. Публічні списки містять лише published-записи |
+| Файли | Метадані та presigned S3 upload/download, confirm розміру/MIME, статус pending/ready; JPEG/PNG/WebP/PDF до 20 MiB; вкладення замовлення й медіа портфоліо |
+| Звіти | Dashboard за етапами, нові заявки й майбутні виїзди; фінанси замовлень, борги, планова маржа та матеріали нижче мінімального залишку |
+| Спільні API-механізми | DTO-валідація, заборона сторонніх полів, десяткові рядки для грошей/кількостей, пагінація та дозволене сортування, єдиний формат помилок, Swagger, CORS, IP-ліміти public/login |
+
+Гроші обчислюються Decimal.js та зберігаються Decimal128; валюта MVP — UAH. Складські рухи та критичні команди використовують MongoDB-транзакції, тому віддалена база повинна підтримувати replica set або sharded cluster. Детальний приклад усього циклу — [workflow.md](docs/workflow.md).
+
+Важливі межі поточної реалізації:
+
+- Оплата — облік введених платежів, а не проведення банківської/карткової транзакції. Інтеграції з платіжним провайдером та реальною оплатою частинами немає.
+- Планова маржа рахується зі snapshot кошторису; це не повна бухгалтерська маржа за фактичними витратами.
+- Виробіток реалізований, але повного payroll із періодами, нарахуваннями й виплатами зарплат немає.
+- Склад веде кількості матеріалів, але не окремі рулони, обрізки або автоматичну оптимізацію розкрою.
+- Формула усадки лінійна: area × (1 − percent/100)²; це MVP-припущення потрібно підтвердити виробництвом.
+- Завершення order не вимагає автоматично нульового боргу, ready всіх jobs або completed всіх appointments. Кожний стан змінюється відповідною командою.
+- Доступ визначається роллю на рівні ресурсу; автоматичного обмеження «лише мої об’єкти» та multitenancy немає.
+- Завантаження файлів потребує налаштованого S3. Сам API не створює bucket, не сканує вміст і не прибирає орфанні файли автоматично.
+
+## Які ендпоінти використовує публічний сайт
+
+Базовий префікс — `/api/v1/public`. Ці маршрути **не потребують JWT** і призначені для відвідувача клієнтського сайту:
+
+| Метод | Ендпоінт | Призначення та результат |
+|---|---|---|
+| GET | `/api/v1/public/solutions` | Список опублікованих рішень/типів стель з описами, особливостями й початковою ціною |
+| GET | `/api/v1/public/portfolio` | Список опублікованих проєктів портфоліо з характеристиками та посиланнями на mediaFileId |
+| GET | `/api/v1/public/testimonials` | Список опублікованих відгуків |
+| GET | `/api/v1/public/faq` | Список опублікованих запитань/відповідей |
+| POST | `/api/v1/public/calculations` | Попередній розрахунок за catalogItemId і площею/периметром/кількістю; повертає рядки й totalAmount, preliminary=true |
+| POST | `/api/v1/public/leads` | Надсилання форми заявки: contactName, contactPhone, roomDescription? і calculation?; повертає лише id та status створеної заявки |
+| GET | `/api/v1/public/media/{id}/download` | Тимчасова signed URL для ready-файла, який використано в опублікованому портфоліо; expiresIn=300 секунд |
+
+Списки контенту підтримують page/limit/sortBy/sortOrder і пошук по дозволених полях. Фільтр published=true додає сервер — передати isPublished=false через public API не можна. Окремих public detail endpoints `/solutions/:slug` або `/portfolio/:id` зараз немає; контракт містить саме перелічені списки.
+
+Калькулятор і public lead не приймають погоджену ціну/підсумок із браузера. При надсиланні calculation у lead сервер повторно рахує snapshot за актуальним каталогом. Manual та неактивні каталожні позиції публічним калькулятором не обробляються. Публічної видачі всього внутрішнього каталогу materials/catalog-items немає: site UI передає відомі йому catalogItemId для розрахунку.
+
+Public media не відкриває файли вкладень ERP-замовлень автоматично. Сама signed URL має строк дії; фронтенд зберігає mediaFileId і отримує URL за потреби. Ліміт усіх `/public/*` разом — 60 запитів за хвилину на IP.
+
+Публічний сайт не повинен викликати `/api/v1/customers`, `/orders`, `/estimates`, `/payments` або інші ERP-ресурси для створення заявки. Для нього призначений POST `/api/v1/public/leads`. Особистого кабінету замовника з переглядом його замовлень у поточному API немає.
+
+### Анонімні маршрути, які не є функціями клієнтського сайту
+
+| Метод | Ендпоінт | Для кого |
+|---|---|---|
+| POST | `/api/v1/auth/login` | Форма входу працівника до ERP; анонімний запит повертає JWT після перевірки email/password |
+| GET | `/` | Технічна liveness-перевірка API |
+| GET | `/docs` | Swagger UI для розробників та тестування |
+| GET | `/docs-json` | OpenAPI JSON для інструментів інтеграції |
+
+Тобто «без JWT» не завжди означає «для клієнтського сайту»: login належить ERP, а Swagger та status — технічній інтеграції. Документація відкрита також у поточному AWS deployment.
+
+## Які ендпоінти використовує адмін-панель / ERP
+
+Окремого префікса `/admin` немає. ERP працює із захищеними `/api/v1/...` ресурсами й передає `Authorization: Bearer <accessToken>`. Під «адмін-панеллю» тут мається на увазі інтерфейс працівників: користувачам manager/warehouse/measurer/installer доступні їхні розділи, а не тільки роль admin.
+
+| Розділ панелі | Основні ресурси/команди | Що робить UI |
+|---|---|---|
+| Поточна сесія та акаунти | auth/me, users | Отримує актуальну роль; admin створює користувачів, змінює пароль/роль/isActive |
+| CRM | customers, leads, leads/:id/status, leads/:id/convert | Шукає клієнтів, опрацьовує заявки та конвертує їх у замовлення |
+| Замовлення | orders, orders/:id/transitions, вкладені rooms/attachments/stage-history | Веде об’єкт, кімнати, документи й воронку; показує історію етапів |
+| Заміри | measurements, rooms/:roomId/measurements | Додає нову версію креслення й читає попередні |
+| Каталог і калькулятор | material-categories, materials, services, catalog-items, calculations | Веде ціни/склад позицій та виконує попередній розрахунок у ERP |
+| Кошториси | orders/:orderId/estimates, estimates, estimates/:id/items, accept/status | Створює версії та рядки, редагує draft, погоджує або відхиляє кошторис |
+| Команда та календар | employees, teams, team-members, appointments | Веде працівників, членство бригад і план виїздів |
+| Робочий час і виробіток | work-shifts, work-shifts/:id/close, work-logs | Відкриває/закриває зміни й фіксує виконані роботи |
+| Склад | warehouses, stock-movements, post/reverse, stock-balances, warehouse-material-settings | Веде чернетки документів, проводить/сторнує рухи, показує залишки й пороги |
+| Виробництво | production-jobs, status/complete | Планує завдання за конкретним заміром та фіксує виконання |
+| Фінанси | payments, payments/:id/status, orders/:orderId/payments та payment-balance | Реєструє оплату/повернення й показує борг/переплату |
+| Контент сайту | solutions, portfolio, testimonials, faq | Створює й редагує записи та керує isPublished; public версії тільки читаються відвідувачами |
+| Файли | media, media/:id/confirm, media/:id/download | Отримує upload URL, завантажує байти в S3, підтверджує metadata й отримує download URL |
+| Аналітика | reports/dashboard, reports/order-financials, reports/debts, reports/low-stock | Показує агреговані показники, планову маржу, борги та критичні залишки |
+
+Приклад розмежування контенту: `GET /api/v1/public/portfolio` читає лише опубліковане портфоліо без JWT; `GET /api/v1/portfolio` дає ERP-список із чернетками, а POST/PATCH `/api/v1/portfolio...` використовуються для редагування. Так само розділені solutions, testimonials і faq.
+
+Звичайні ресурси переважно мають GET списку, GET за id, POST і PATCH. Це не правило для всіх: measurements/work-logs незмінні, stock-balances та stage-history лише читаються, а стани й транзакційні операції мають окремі POST-команди. DELETE надається лише для рядка draft-кошторису. Не будуйте CRUD UI з автоматичним припущенням наявності всіх HTTP-методів.
+
+### Повний перелік захищених маршрутів панелі
+
+У таблиці наведені всі поточні захищені шляхи та їхні точні методи з OpenAPI. `{id}`, `{orderId}` тощо — параметри, які потрібно замінити реальним ObjectId; фігурні дужки не надсилаються в URL. Дозволи конкретних ролей описані нижче в розділі авторизації та для кожної операції в [повному довіднику](docs/reference.md).
+
+<!-- BEGIN ERP ENDPOINT INVENTORY -->
+
+| Методи | Захищений ендпоінт |
+|---|---|
+| GET | `/api/v1/auth/me` |
+| GET, POST | `/api/v1/users` |
+| GET, PATCH | `/api/v1/users/{id}` |
+| GET, POST | `/api/v1/customers` |
+| GET, PATCH | `/api/v1/customers/{id}` |
+| POST | `/api/v1/leads/{id}/convert` |
+| POST | `/api/v1/leads/{id}/status` |
+| GET, POST | `/api/v1/leads` |
+| GET, PATCH | `/api/v1/leads/{id}` |
+| GET, POST | `/api/v1/orders/{orderId}/rooms` |
+| GET, POST | `/api/v1/orders/{orderId}/attachments` |
+| GET | `/api/v1/orders/{orderId}/stage-history` |
+| POST | `/api/v1/orders/{id}/transitions` |
+| GET, POST | `/api/v1/orders` |
+| GET, PATCH | `/api/v1/orders/{id}` |
+| GET | `/api/v1/rooms` |
+| GET, PATCH | `/api/v1/rooms/{id}` |
+| GET | `/api/v1/order-stage-history` |
+| GET | `/api/v1/order-stage-history/{id}` |
+| GET | `/api/v1/order-attachments` |
+| GET, PATCH | `/api/v1/order-attachments/{id}` |
+| POST | `/api/v1/calculations` |
+| GET, POST | `/api/v1/material-categories` |
+| GET, PATCH | `/api/v1/material-categories/{id}` |
+| GET, POST | `/api/v1/materials` |
+| GET, PATCH | `/api/v1/materials/{id}` |
+| GET, POST | `/api/v1/services` |
+| GET, PATCH | `/api/v1/services/{id}` |
+| GET, POST | `/api/v1/catalog-items` |
+| GET, PATCH | `/api/v1/catalog-items/{id}` |
+| GET | `/api/v1/measurements` |
+| GET | `/api/v1/measurements/{id}` |
+| GET, POST | `/api/v1/rooms/{roomId}/measurements` |
+| GET | `/api/v1/estimates` |
+| GET, PATCH | `/api/v1/estimates/{id}` |
+| GET, POST | `/api/v1/orders/{orderId}/estimates` |
+| POST | `/api/v1/estimates/{id}/accept` |
+| POST | `/api/v1/estimates/{id}/status` |
+| GET, POST | `/api/v1/estimates/{id}/items` |
+| PATCH, DELETE | `/api/v1/estimates/{id}/items/{itemId}` |
+| GET, POST | `/api/v1/teams/{teamId}/members` |
+| GET, POST | `/api/v1/employees` |
+| GET, PATCH | `/api/v1/employees/{id}` |
+| GET, POST | `/api/v1/teams` |
+| GET, PATCH | `/api/v1/teams/{id}` |
+| GET | `/api/v1/team-members` |
+| GET | `/api/v1/team-members/{id}` |
+| POST | `/api/v1/team-members/{id}/leave` |
+| GET, POST | `/api/v1/appointments` |
+| GET, PATCH | `/api/v1/appointments/{id}` |
+| POST | `/api/v1/work-shifts/{id}/close` |
+| GET, POST | `/api/v1/work-shifts` |
+| GET | `/api/v1/work-shifts/{id}` |
+| GET, POST | `/api/v1/work-logs` |
+| GET | `/api/v1/work-logs/{id}` |
+| GET, POST | `/api/v1/warehouses` |
+| GET, PATCH | `/api/v1/warehouses/{id}` |
+| POST | `/api/v1/stock-movements/{id}/post` |
+| POST | `/api/v1/stock-movements/{id}/reverse` |
+| GET, POST | `/api/v1/stock-movements` |
+| GET, PATCH | `/api/v1/stock-movements/{id}` |
+| GET | `/api/v1/stock-balances` |
+| GET | `/api/v1/stock-balances/{id}` |
+| GET, POST | `/api/v1/warehouse-material-settings` |
+| GET, PATCH | `/api/v1/warehouse-material-settings/{id}` |
+| POST | `/api/v1/production-jobs/{id}/complete` |
+| POST | `/api/v1/production-jobs/{id}/status` |
+| GET, POST | `/api/v1/production-jobs` |
+| GET, PATCH | `/api/v1/production-jobs/{id}` |
+| GET | `/api/v1/orders/{orderId}/payments` |
+| GET | `/api/v1/orders/{orderId}/payment-balance` |
+| POST | `/api/v1/payments/{id}/status` |
+| GET, POST | `/api/v1/payments` |
+| GET | `/api/v1/payments/{id}` |
+| GET, POST | `/api/v1/solutions` |
+| GET, PATCH | `/api/v1/solutions/{id}` |
+| GET, POST | `/api/v1/portfolio` |
+| GET, PATCH | `/api/v1/portfolio/{id}` |
+| GET, POST | `/api/v1/testimonials` |
+| GET, PATCH | `/api/v1/testimonials/{id}` |
+| GET, POST | `/api/v1/faq` |
+| GET, PATCH | `/api/v1/faq/{id}` |
+| POST | `/api/v1/media/{id}/confirm` |
+| GET | `/api/v1/media/{id}/download` |
+| GET, POST | `/api/v1/media` |
+| GET | `/api/v1/media/{id}` |
+| GET | `/api/v1/reports/dashboard` |
+| GET | `/api/v1/reports/order-financials` |
+| GET | `/api/v1/reports/debts` |
+| GET | `/api/v1/reports/low-stock` |
+
+<!-- END ERP ENDPOINT INVENTORY -->
+
+### Що врахувати під час інтеграції двох фронтендів
+
+- Сайт надсилає анонімні `/public/*` запити; ERP після login використовує JWT для своїх ресурсів. Спільний origin або знання URL не надають додаткових дозволів.
+- Заявка із сайту одразу потрапляє до тієї самої leads-колекції, яку читає менеджер у ERP; окремого перенесення між двома базами немає.
+- У UI зміна status/stage, погодження кошторису, проведення складу й завершення job викликають відповідну команду. Не підміняйте команду довільним PATCH службових полів.
+- Списки читаються посторінково; поля сортування та фільтри беріть із контракту ресурсу. Не всі розділи мають однакові query-параметри.
+- Для upload використовуйте видану S3 URL без Bearer JWT сервера: вона підписана окремо. Bearer потрібен для ERP-кроків отримання metadata/URL та confirm.
+- CORS_ORIGINS має включати origin обох фронтендів. Це налаштування браузерного доступу; реальні права даних перевіряють guards.
+
 ## Авторизація та робота з акаунтами
 
 Нижче описано поточний реалізований механізм і порядок інтеграції фронтенду. Сервер використовує email/password для входу, JWT access token для підтвердження особи та ролі для перевірки доступу до ERP. Вхід підтверджує, **хто користувач**, а роль визначає, **які операції йому дозволені**.
