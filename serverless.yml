@@ -1,0 +1,33 @@
+service: stelyapro-api
+frameworkVersion: '4'
+
+provider:
+  name: aws
+  runtime: nodejs22.x
+  region: eu-central-1
+  stage: ${opt:stage, 'dev'}
+  memorySize: 512
+  timeout: 29
+  environment:
+    NODE_ENV: production
+    MONGODB_URI: ${env:MONGODB_URI, ''}
+
+# Compile with tsc first to preserve NestJS decorator metadata.
+build:
+  esbuild: false
+
+package:
+  patterns:
+    - '!src/**'
+    - '!dist/**/*.map'
+    - '!tsconfig.json'
+    - '!README.md'
+    - '!updates.md'
+    - '!.env*'
+    - '!node_modules/.cache/**'
+
+functions:
+  api:
+    handler: dist/lambda.handler
+    events:
+      - httpApi: '*'
