@@ -21,6 +21,11 @@
 | MONGODB_URI | так | URI з назвою бази та налаштуваннями replica set/Atlas; без нього запуск завершується помилкою |
 | JWT_SECRET | так | Не менше 32 символів; спільний секрет підпису й перевірки HS256; його зміна робить старі JWT недійсними |
 | CORS_ORIGINS | ні | CSV точних origin, наприклад `http://localhost:3001,http://localhost:3002`; пробіли обрізаються; без значення CORS не вмикається |
+| AUTH_ACCESS_TTL_SECONDS | ні | Строк AccessToken, типово 900 секунд; 60–3600 |
+| AUTH_REFRESH_TTL_SECONDS | ні | Абсолютний строк сесії, типово 2592000 секунд; 3600–7776000 |
+| AUTH_COOKIE_SECURE | ні | Типово true у production, false локально; production вимагає true |
+| AUTH_COOKIE_SAME_SITE | ні | lax (типово), strict або none; none вимагає Secure |
+| AUTH_COOKIE_DOMAIN | ні | Порожнє значення — host-only; задавайте тільки потрібний спільний домен |
 | S3_BUCKET | ні | Назва існуючого bucket, не ARN і не URL; без нього upload/download не працюють |
 | AWS_REGION | ні локально | StorageService бере це значення або eu-central-1; у Lambda AWS надає runtime region |
 | BOOTSTRAP_ADMIN_EMAIL | ні | Використовується разом із bootstrap password; email нормалізується до lowercase |
@@ -35,7 +40,7 @@
 node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 ```
 
-Збережіть результат у власному `.env`/secret store. Під час інтеграції HTTP-запитів не передавайте цей secret фронтенду: фронтенд отримує лише accessToken після login.
+Збережіть результат у власному `.env`/secret store. Під час інтеграції HTTP-запитів не передавайте цей secret фронтенду: браузер отримує HttpOnly AccessToken і RefreshToken cookie; JSON містить accessToken для сумісності з Bearer-клієнтами.
 
 ## 3. Запуск із віддаленою базою
 
@@ -67,7 +72,7 @@ curl -i http://localhost:3000/docs-json
 
 `localhost:3000` — адреса HTTP-сервера на вашому комп’ютері, а не адреса MongoDB. `GET /` повертає `{"status":"ok"}`. Це liveness: він не виконує новий ping бази на кожний запит і не є readiness-перевіркою після втрати MongoDB-з’єднання. Для звичайної роботи віддалена база має бути доступною.
 
-У браузері відкрийте `http://localhost:3000/docs`. Виконайте login і в Authorize вставте accessToken. Сценарій створення даних — [workflow.md](workflow.md).
+У браузері відкрийте `http://localhost:3000/docs`. Виконайте login: Swagger надсилатиме встановлені cookie автоматично. Для Bearer-сценарію в Authorize вставте accessToken. Сценарій створення даних — [workflow.md](workflow.md).
 
 Для розробки з перезапуском після змін:
 
@@ -81,15 +86,17 @@ npm run start:dev
 
 ## 4. Інтеграція двох сайтів
 
-ERP надсилає Bearer JWT на захищені `/api/v1` маршрути. Клієнтський сайт використовує `/api/v1/public` без JWT. Не додавайте ERP-токен до публічного bundle.
+ERP надсилає cookie через `credentials: 'include'` на захищені `/api/v1` маршрути; Bearer JWT також підтримується. Клієнтський сайт використовує `/api/v1/public` без JWT. Не додавайте ERP-токен до публічного bundle.
 
 CORS_ORIGINS містить origin обох фронтендів, наприклад `https://example.com,https://erp.example.com`: лише scheme/host/port, без шляхів і завершального `/`. Це список точних значень, не список масок. CORS є політикою браузера й не замінює серверну автентифікацію.
+
+CORS увімкнений з credentials; wildcard origin заборонений. Для фронтенду на іншому site (наприклад власний домен та execute-api.amazonaws.com) встановіть AUTH_COOKIE_SAME_SITE=none і AUTH_COOKIE_SECURE=true. Браузер може додатково блокувати сторонні cookie; власний API-піддомен на тому самому site усуває цю залежність. Cookie-записи перевіряють Origin; для клієнта без Origin використовуйте X-CSRF-Protection: 1. Logout (`POST /api/v1/auth/logout`) відкликає поточну сесію й очищає cookie навіть після завершення строку AccessToken. Детальний потік та приклади — у [README](../README.md).
 
 Поточна рольова модель працює на рівні ресурсу. Measurer/installer бачать доступні їм календарні записи без фільтра «тільки мої». Ролі не успадковують дозволи одна одної; точний список для кожного маршруту наведено у reference.md. Складніші обмеження за об’єктом/компанією/призначенням не реалізовані; multitenancy немає.
 
 У UI зберігайте поточні page/limit/sortBy/sortOrder разом із фільтрами. При зміні фільтрів зазвичай повертайте page до 1. При meta.totalPages=0 показуйте порожній стан. При видаленні draft item або зміні статусу повторно завантажте відповідний список: offset pagination не фіксує snapshot між HTTP-запитами.
 
-Для 401 запропонуйте повторний login. Для 403 поясніть обмеження ролі. Для 400 показуйте message або масив повідомлень валідації. Для 409 перечитайте документ і лише потім повторюйте дозволену операцію. Для 429 використовуйте Retry-After; спільне обмеження public маршрутів — 60 запитів за хвилину на IP, login — 10, fixed windows.
+При 401 захищеного запиту виконайте один `POST /api/v1/auth/refresh`, потім один повтор початкового запиту; при 401 refresh потрібен login. Не запускайте паралельні refresh: повторне використання токена відкликає сесію. Для 403 поясніть обмеження ролі. Для 400 показуйте message або масив повідомлень валідації. Для 409 перечитайте документ і лише потім повторюйте дозволену операцію. Для 429 використовуйте Retry-After; спільне обмеження public маршрутів — 60 запитів за хвилину на IP, login — 10, refresh і logout — по 60 окремо, fixed windows.
 
 ## 5. AWS Lambda та API Gateway
 

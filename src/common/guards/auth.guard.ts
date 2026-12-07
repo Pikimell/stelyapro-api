@@ -1,14 +1,17 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { JwtService } from '@nestjs/jwt';
-import { UsersService } from '../../modules/users/users.service';
+import type { Request, Response } from 'express';
+import { ACCESS_COOKIE } from '../../modules/auth/auth.config';
+import { AuthService } from '../../modules/auth/auth.service';
 
+export function bearerToken(header: string | undefined): string | undefined {
+  return header ? /^Bearer ([^\s]+)$/.exec(header)?.[1] : undefined;
+}
 @Injectable()
 export class AuthGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
-    private readonly jwt: JwtService,
-    private readonly users: UsersService,
+    private readonly auth: AuthService,
   ) {}
   async canActivate(context: ExecutionContext): Promise<boolean> {
     if (
@@ -18,24 +21,17 @@ export class AuthGuard implements CanActivate {
       ])
     )
       return true;
-    const request = context.switchToHttp().getRequest();
-    const match = /^Bearer ([^\s]+)$/.exec(request.headers.authorization ?? '');
-    if (!match) throw new UnauthorizedException();
-    let subject: string;
-    try {
-      const payload = await this.jwt.verifyAsync<{ sub: string }>(match[1], {
-        algorithms: ['HS256'],
-        issuer: 'stelyapro-api',
-        audience: 'stelyapro-erp',
-      });
-      subject = payload.sub;
-      if (typeof subject !== 'string' || !/^[a-f\d]{24}$/i.test(subject)) throw new Error();
-    } catch {
-      throw new UnauthorizedException();
-    }
-    const user = await this.users.repository.model.findById(subject).exec();
-    if (!user?.isActive) throw new UnauthorizedException();
-    request.user = { id: user.id, role: user.role, email: user.email };
+    context.switchToHttp().getResponse<Response>().setHeader('Cache-Control', 'no-store');
+    const request = context.switchToHttp().getRequest<Request>();
+    // Explicit Authorization wins; a malformed/expired header does not silently
+    // switch the request to a different account from ambient cookies.
+    const token =
+      request.headers.authorization !== undefined
+        ? bearerToken(request.headers.authorization)
+        : request.cookies?.[ACCESS_COOKIE];
+    if (!token || typeof token !== 'string') throw new UnauthorizedException();
+    const user = await this.auth.authenticateAccessToken(token);
+    Object.assign(request, { user });
     return true;
   }
 }

@@ -17,10 +17,10 @@ POST /api/v1/auth/login
 Відповідь 200:
 
 ```json
-{"accessToken":"<JWT>","tokenType":"Bearer","expiresIn":3600}
+{"accessToken":"<JWT>","tokenType":"Bearer","expiresIn":900,"refreshExpiresIn":2592000}
 ```
 
-JWT вставте у Swagger → Authorize. `GET /api/v1/auth/me` поверне id, актуальну роль та email. Після завершення години потрібно знову виконати login; refresh endpoint відсутній. Деактивація акаунта скасовує доступ навіть із ще не простроченим JWT. Зміна пароля сама по собі не відкликає вже виданий JWT.
+Login також встановлює HttpOnly AccessToken і RefreshToken cookies. У Swagger можна користуватися ними автоматично або вставити JWT у Bearer Authorize. `GET /api/v1/auth/me` поверне id, актуальну роль та email. Після expiry access (типово 15 хвилин) POST `/api/v1/auth/refresh` із refresh cookie видає нову пару; absolute session lifetime — 30 днів. POST `/api/v1/auth/logout` відкликає сесію й очищує cookies. Зміна пароля або деактивація інвалідовують попередні сесії. У браузері використовуйте credentials: include; повні правила Origin/rotation — у README.
 
 ## 2. Підготувати каталог
 

@@ -12,6 +12,11 @@ provider:
     NODE_ENV: production
     MONGODB_URI: ${env:MONGODB_URI}
     JWT_SECRET: ${env:JWT_SECRET}
+    AUTH_ACCESS_TTL_SECONDS: ${env:AUTH_ACCESS_TTL_SECONDS, '900'}
+    AUTH_REFRESH_TTL_SECONDS: ${env:AUTH_REFRESH_TTL_SECONDS, '2592000'}
+    AUTH_COOKIE_SECURE: ${env:AUTH_COOKIE_SECURE, 'true'}
+    AUTH_COOKIE_SAME_SITE: ${env:AUTH_COOKIE_SAME_SITE, 'lax'}
+    AUTH_COOKIE_DOMAIN: ${env:AUTH_COOKIE_DOMAIN, ''}
     CORS_ORIGINS: ${env:CORS_ORIGINS, ''}
     S3_BUCKET: ${env:S3_BUCKET, ''}
     BOOTSTRAP_ADMIN_EMAIL: ${env:BOOTSTRAP_ADMIN_EMAIL, ''}
@@ -43,6 +48,7 @@ package:
     - '!README.md'
     - '!updates.md'
     - '!.env*'
+    - '!.auth-cookies'
     - '!node_modules/.cache/**'
 
 functions:

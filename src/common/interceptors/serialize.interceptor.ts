@@ -15,6 +15,8 @@ export function serialize(value: unknown): unknown {
         [
           '__v',
           'passwordHash',
+          'authVersion',
+          'tokenHash',
           'password',
           'estimateRevision',
           'financialRevision',

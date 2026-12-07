@@ -72,7 +72,7 @@ for (const [path, item] of Object.entries(spec.paths)) {
       '',
       operation.description ?? operation.summary ?? '',
       '',
-      `**Доступ:** ${operation['x-public'] ? 'публічний' : (operation['x-roles'] ?? ['admin']).map(code).join(', ')}.`,
+      `**Доступ:** ${operation['x-public'] ? (path.endsWith('/auth/refresh') ? 'RefreshToken cookie; чинний AccessToken не потрібен' : path.endsWith('/auth/logout') ? 'надана сесія або ідемпотентне очищення без credentials' : 'публічний') : (operation['x-roles'] ?? ['admin']).map(code).join(', ')}.`,
       '',
     );
     const parameters = operation.parameters ?? [];

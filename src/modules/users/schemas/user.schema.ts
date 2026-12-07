@@ -16,6 +16,7 @@ export class User {
   isActive!: boolean;
   @Prop({ type: String, required: true, select: false })
   passwordHash!: string;
+  @Prop({ type: Number, default: 0, select: false }) authVersion!: number;
   createdAt!: Date;
   updatedAt!: Date;
 }

@@ -8,6 +8,13 @@ test('StelyaPro REST API integration', { timeout: 300000 }, async (t) => {
     replSet: { count: 1 },
     binary: { version: '8.0.16' },
   });
+  process.env.NODE_ENV = 'test';
+  process.env.AUTH_COOKIE_SECURE = 'false';
+  process.env.AUTH_COOKIE_SAME_SITE = 'lax';
+  process.env.AUTH_COOKIE_DOMAIN = '';
+  process.env.AUTH_ACCESS_TTL_SECONDS = '900';
+  process.env.AUTH_REFRESH_TTL_SECONDS = '2592000';
+  process.env.CORS_ORIGINS = 'https://erp.example.test';
   process.env.MONGODB_URI = mongo.getUri('stelyapro_test');
   process.env.JWT_SECRET = 'integration-test-only-secret-at-least-32-characters';
   process.env.BOOTSTRAP_ADMIN_EMAIL = 'admin@example.test';

@@ -49,8 +49,22 @@
     },
     "/api/v1/auth/login": {
       "post": {
+        "description": "Sets HttpOnly AccessToken and RefreshToken cookies. Access token is also returned for Bearer clients; refresh token is cookie-only.\n\nAccess: public.",
         "operationId": "AuthController_login",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -70,6 +84,23 @@
                   "$ref": "#/components/schemas/LoginResponse"
                 }
               }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "no-store"
+                }
+              },
+              "Set-Cookie": {
+                "description": "Two separate Set-Cookie values for HttpOnly AccessToken and RefreshToken. Refresh never appears in JSON. Logout expires both cookies with matching Path/Domain.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
             }
           },
           "400": {
@@ -84,6 +115,16 @@
           },
           "401": {
             "description": "Invalid login credentials or inactive account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cookie CSRF/Origin check failed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -123,14 +164,239 @@
             }
           }
         },
+        "summary": "Sign in and create a cookie session",
         "tags": [
           "auth"
         ],
         "x-public": true,
         "x-roles": [],
-        "security": [],
-        "summary": "POST /api/v1/auth/login",
-        "description": "Access: public."
+        "security": []
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "description": "Reads RefreshToken cookie even when AccessToken expired. One-use rotation; replay revokes the entire login session. Session lifetime is fixed from login.\n\nAccess: valid RefreshToken cookie; current AccessToken is not required.",
+        "operationId": "AuthController_refresh",
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResponse"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "no-store"
+                }
+              },
+              "Set-Cookie": {
+                "description": "Two separate Set-Cookie values for HttpOnly AccessToken and RefreshToken. Refresh never appears in JSON. Logout expires both cookies with matching Path/Domain.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid DTO, unsupported query or business rule violation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing, expired, revoked or replayed RefreshToken. Cookies are cleared.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cookie CSRF/Origin check failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit reached. Observe the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the fixed window ends.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 60
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error. Check current state before retrying writes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Rotate the refresh cookie and issue new access",
+        "tags": [
+          "auth"
+        ],
+        "x-public": true,
+        "x-roles": [],
+        "security": [
+          {
+            "cookieRefresh": []
+          }
+        ]
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "description": "Idempotent. Accepts refresh cookie or a signed access cookie/Bearer token, including an expired access token. Revoked sessions can no longer access ERP routes.\n\nAccess: optional refresh/access credentials; logout is idempotent and clears cookies.",
+        "operationId": "AuthController_logout",
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogoutResponse"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "no-store"
+                }
+              },
+              "Set-Cookie": {
+                "description": "Two separate Set-Cookie values for HttpOnly AccessToken and RefreshToken. Refresh never appears in JSON. Logout expires both cookies with matching Path/Domain.",
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid DTO, unsupported query or business rule violation.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Cookie CSRF/Origin check failed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limit reached. Observe the Retry-After header.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds until the fixed window ends.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 60
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Unexpected server error. Check current state before retrying writes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Revoke the current session and clear cookies",
+        "tags": [
+          "auth"
+        ],
+        "x-public": true,
+        "x-roles": [],
+        "security": []
       }
     },
     "/api/v1/auth/me": {
@@ -144,6 +410,14 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CurrentUserResponse"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "example": "no-store"
                 }
               }
             }
@@ -192,6 +466,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -382,6 +659,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List users",
@@ -395,7 +675,20 @@
       },
       "post": {
         "operationId": "UserController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -471,6 +764,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -562,6 +858,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -584,6 +883,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -671,6 +982,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -849,6 +1163,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List customers",
@@ -863,7 +1180,20 @@
       },
       "post": {
         "operationId": "CustomerController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -939,6 +1269,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -1031,6 +1364,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -1054,6 +1390,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -1141,6 +1489,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -1252,6 +1603,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -1339,6 +1702,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -1364,6 +1730,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -1451,6 +1829,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -1656,6 +2037,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List leads",
@@ -1670,7 +2054,20 @@
       },
       "post": {
         "operationId": "LeadController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1746,6 +2143,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -1838,6 +2238,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -1861,6 +2264,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -1948,6 +2363,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -2232,6 +2650,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -2255,6 +2676,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -2342,6 +2775,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -2626,6 +3062,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -2649,6 +3088,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -2736,6 +3187,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -3020,6 +3474,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -3045,6 +3502,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -3132,6 +3601,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -3339,6 +3811,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List orders",
@@ -3353,7 +3828,20 @@
       },
       "post": {
         "operationId": "OrderController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -3429,6 +3917,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -3521,6 +4012,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -3544,6 +4038,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -3631,6 +4137,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -3821,6 +4330,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List rooms",
@@ -3912,6 +4424,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -3935,6 +4450,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -4022,6 +4549,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -4212,6 +4742,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List order-stage-history",
@@ -4303,6 +4836,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -4493,6 +5029,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List order-attachments",
@@ -4584,6 +5123,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -4607,6 +5149,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -4694,6 +5248,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -4711,7 +5268,20 @@
     "/api/v1/calculations": {
       "post": {
         "operationId": "CalculationsController_calculate",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -4777,6 +5347,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -5032,6 +5605,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List material-categories",
@@ -5046,7 +5622,20 @@
       },
       "post": {
         "operationId": "MaterialCategoryController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -5122,6 +5711,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -5214,6 +5806,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -5237,6 +5832,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -5324,6 +5931,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -5522,6 +6132,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List materials",
@@ -5537,7 +6150,20 @@
       },
       "post": {
         "operationId": "MaterialController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -5613,6 +6239,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -5706,6 +6335,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -5730,6 +6362,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -5817,6 +6461,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -6005,6 +6652,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List services",
@@ -6019,7 +6669,20 @@
       },
       "post": {
         "operationId": "ServiceController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -6095,6 +6758,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -6187,6 +6853,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -6210,6 +6879,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -6297,6 +6978,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -6484,6 +7168,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List catalog-items",
@@ -6498,7 +7185,20 @@
       },
       "post": {
         "operationId": "CatalogItemController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -6574,6 +7274,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -6666,6 +7369,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -6689,6 +7395,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -6776,6 +7494,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -6954,6 +7675,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -7047,6 +7771,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -7332,6 +8059,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -7356,6 +8086,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -7443,6 +8185,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -7648,6 +8393,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -7740,6 +8488,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -7763,6 +8514,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -7850,6 +8613,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -8134,6 +8900,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -8157,6 +8926,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -8244,6 +9025,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -8269,6 +9053,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "responses": {
@@ -8346,6 +9142,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -8371,6 +9170,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -8458,6 +9269,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -8742,6 +9556,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -8765,6 +9582,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -8852,6 +9681,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -8885,6 +9717,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -8972,6 +9816,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -9003,6 +9850,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "responses": {
@@ -9080,6 +9939,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -9364,6 +10226,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -9387,6 +10252,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -9474,6 +10351,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -9661,6 +10541,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List employees",
@@ -9675,7 +10558,20 @@
       },
       "post": {
         "operationId": "EmployeeController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -9751,6 +10647,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -9843,6 +10742,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -9866,6 +10768,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -9953,6 +10867,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -10140,6 +11057,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List teams",
@@ -10154,7 +11074,20 @@
       },
       "post": {
         "operationId": "TeamController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -10230,6 +11163,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -10322,6 +11258,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -10345,6 +11284,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -10432,6 +11383,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -10633,6 +11587,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List team-members",
@@ -10724,6 +11681,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -10749,6 +11709,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -10836,6 +11808,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -11076,6 +12051,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List appointments",
@@ -11092,7 +12070,20 @@
       },
       "post": {
         "operationId": "AppointmentController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -11168,6 +12159,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -11262,6 +12256,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -11287,6 +12284,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -11374,6 +12383,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -11401,6 +12413,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -11488,6 +12512,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -11678,6 +12705,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List work-shifts",
@@ -11692,7 +12722,20 @@
       },
       "post": {
         "operationId": "WorkShiftController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -11768,6 +12811,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -11860,6 +12906,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -12061,6 +13110,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List work-logs",
@@ -12075,7 +13127,20 @@
       },
       "post": {
         "operationId": "WorkLogController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -12151,6 +13216,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -12243,6 +13311,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -12430,6 +13501,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List warehouses",
@@ -12445,7 +13519,20 @@
       },
       "post": {
         "operationId": "WarehouseController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -12521,6 +13608,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -12614,6 +13704,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -12638,6 +13731,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -12725,6 +13830,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -12751,6 +13859,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "responses": {
@@ -12828,6 +13948,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -12854,6 +13977,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "responses": {
@@ -12931,6 +14066,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -13171,6 +14309,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List stock-movements",
@@ -13186,7 +14327,20 @@
       },
       "post": {
         "operationId": "StockMovementController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -13262,6 +14416,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -13355,6 +14512,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -13379,6 +14539,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -13466,6 +14638,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -13668,6 +14843,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List stock-balances",
@@ -13760,6 +14938,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -13962,6 +15143,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List warehouse-material-settings",
@@ -13977,7 +15161,20 @@
       },
       "post": {
         "operationId": "WarehouseMaterialSettingController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -14053,6 +15250,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -14146,6 +15346,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -14170,6 +15373,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -14257,6 +15472,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -14283,6 +15501,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -14370,6 +15600,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -14396,6 +15629,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -14483,6 +15728,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -14700,6 +15948,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List production-jobs",
@@ -14715,7 +15966,20 @@
       },
       "post": {
         "operationId": "ProductionJobController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -14791,6 +16055,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -14884,6 +16151,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -14908,6 +16178,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -14995,6 +16277,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -15280,6 +16565,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -15372,6 +16660,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -15397,6 +16688,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -15484,6 +16787,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -15700,6 +17006,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List payments",
@@ -15714,7 +17023,20 @@
       },
       "post": {
         "operationId": "PaymentController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -15790,6 +17112,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -15882,6 +17207,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -16745,6 +18073,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List solutions",
@@ -16759,7 +18090,20 @@
       },
       "post": {
         "operationId": "CeilingSolutionController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -16835,6 +18179,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -16927,6 +18274,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -16950,6 +18300,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -17037,6 +18399,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -17216,6 +18581,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List portfolio",
@@ -17230,7 +18598,20 @@
       },
       "post": {
         "operationId": "PortfolioProjectController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -17306,6 +18687,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -17398,6 +18782,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -17421,6 +18808,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -17508,6 +18907,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -17687,6 +19089,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List testimonials",
@@ -17701,7 +19106,20 @@
       },
       "post": {
         "operationId": "TestimonialController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -17777,6 +19195,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -17869,6 +19290,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -17892,6 +19316,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -17979,6 +19415,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -18158,6 +19597,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List faq",
@@ -18172,7 +19614,20 @@
       },
       "post": {
         "operationId": "FaqItemController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -18248,6 +19703,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -18340,6 +19798,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -18363,6 +19824,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "requestBody": {
@@ -18450,6 +19923,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -18570,6 +20046,18 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
           }
         ],
         "responses": {
@@ -18657,6 +20145,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -18762,6 +20253,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -18966,6 +20460,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "List media",
@@ -18983,7 +20480,20 @@
       },
       "post": {
         "operationId": "MediaFileController_create",
-        "parameters": [],
+        "parameters": [
+          {
+            "name": "X-CSRF-Protection",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1"
+              ]
+            },
+            "description": "Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -19069,6 +20579,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -19174,6 +20687,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -19250,6 +20766,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "tags": [
@@ -19429,6 +20948,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "GET /api/v1/reports/order-financials",
@@ -19607,6 +21129,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "GET /api/v1/reports/debts",
@@ -19785,6 +21310,9 @@
         "security": [
           {
             "bearer": []
+          },
+          {
+            "cookieAccess": []
           }
         ],
         "summary": "GET /api/v1/reports/low-stock",
@@ -19802,7 +21330,7 @@
   },
   "info": {
     "title": "StelyaPro API",
-    "description": "REST API for the public website and ERP. Base path: /api/v1.\n\nAuthenticate with POST /api/v1/auth/login and paste accessToken into Authorize. JWT expires in 3600 seconds; no public registration or refresh endpoint. Roles are shown per operation and in x-roles. Public operations have no bearer requirement.\n\nLists return { items, meta }. Defaults: page=1, limit=20, sortBy=createdAt, sortOrder=desc. page is 1–10000; limit is 1–100. Allowed sort fields and filters are resource-specific; unsupported inputs return 400. Equal values use id as a stable tie-breaker. search is literal, case-insensitive, not a client-supplied regex.\n\nMoney and quantities are decimal strings, not JSON numbers. Dates are ISO 8601; send timestamps with UTC offsets. IDs are MongoDB ObjectId strings. Omitted optional fields differ from null: null does not clear required fields. Server-owned state, totals and audit fields are not writable via generic PATCH.\n\nMongoDB transactions require a replica set. Production area shrinkage uses the explicit MVP assumption area × (1 − percent/100)². File operations require an existing S3 bucket. The public calculator is preliminary, not an accepted estimate.\n\nLogin: 10 requests/minute/IP. All public API routes combined: 60/minute/IP. Fixed windows, shared through MongoDB. On 429 observe Retry-After. Ordinary POST creation has no general Idempotency-Key; do not blindly retry payments.",
+    "description": "REST API for the public website and ERP. Base path: /api/v1.\n\nPOST /api/v1/auth/login creates a session and sets HttpOnly AccessToken (JWT, default 900 seconds) and RefreshToken (opaque, default absolute 30 days) cookies. POST /api/v1/auth/refresh rotates the refresh cookie and returns a new pair; replay revokes the session. POST /api/v1/auth/logout revokes the current session and clears cookies. AccessToken is also returned in JSON for Bearer clients; RefreshToken is cookie-only. An explicit Authorization header takes precedence over AccessToken cookie. Password changes and account deactivation invalidate prior sessions. Browser fetch uses credentials: include; CORS allows only configured origins. Cookie mutations require an allowed Origin or X-CSRF-Protection: 1 for non-browser clients. No public registration endpoint.\n\nLists return { items, meta }. Defaults: page=1, limit=20, sortBy=createdAt, sortOrder=desc. page is 1–10000; limit is 1–100. Allowed sort fields and filters are resource-specific; unsupported inputs return 400. Equal values use id as a stable tie-breaker. search is literal, case-insensitive, not a client-supplied regex.\n\nMoney and quantities are decimal strings, not JSON numbers. Dates are ISO 8601; send timestamps with UTC offsets. IDs are MongoDB ObjectId strings. Omitted optional fields differ from null: null does not clear required fields. Server-owned state, totals and audit fields are not writable via generic PATCH.\n\nMongoDB transactions require a replica set. Production area shrinkage uses the explicit MVP assumption area × (1 − percent/100)². File operations require an existing S3 bucket. The public calculator is preliminary, not an accepted estimate.\n\nLogin: 10 requests/minute/IP; refresh and logout each have independent 60/minute/IP limits. All public website API routes combined: 60/minute/IP. Fixed windows, shared through MongoDB. On 429 observe Retry-After. Ordinary POST creation has no general Idempotency-Key; do not blindly retry payments.",
     "version": "0.1.0",
     "contact": {}
   },
@@ -19814,6 +21342,16 @@
         "scheme": "bearer",
         "bearerFormat": "JWT",
         "type": "http"
+      },
+      "cookieAccess": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "AccessToken"
+      },
+      "cookieRefresh": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "RefreshToken"
       }
     },
     "schemas": {
@@ -23989,7 +25527,8 @@
         "required": [
           "accessToken",
           "tokenType",
-          "expiresIn"
+          "expiresIn",
+          "refreshExpiresIn"
         ],
         "properties": {
           "accessToken": {
@@ -24003,7 +25542,23 @@
           },
           "expiresIn": {
             "type": "integer",
-            "example": 3600
+            "example": 900
+          },
+          "refreshExpiresIn": {
+            "type": "integer",
+            "example": 2592000
+          }
+        }
+      },
+      "LogoutResponse": {
+        "type": "object",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "message": {
+            "type": "string",
+            "example": "Logged out"
           }
         }
       },

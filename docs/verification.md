@@ -64,3 +64,14 @@ CloudWatch зафіксував ERR_REQUIRE_ESM під час імпорту @ne
 - У браузері відобразилися Swagger UI, заголовок StelyaPro API, Authorize та операції. Під час smoke-перевірки бізнес-записи не створювалися; старт Lambda виконує штатну ініціалізацію індексів.
 
 Це перевірка працездатності deployment і документації, не повний повтор бізнес-сценаріїв на робочій віддаленій базі. S3-операції в AWS залишаються неперевіреними.
+
+
+## Cookie-сесії, refresh та logout (2026-12-07)
+
+Нова реалізація перевірена локально на Node.js 22.23.5 з `--no-experimental-require-module`: 35/35 тестів із RUN_POSTMAN=1, включно з Postman smoke. Ізольована тимчасова MongoDB replica set; робочі акаунти й віддалена база не змінювалися.
+
+Перевірені HttpOnly/Secure/SameSite/Path/Domain cookie, пріоритет Authorization над AccessToken cookie, завершення строку access, транзакційна ротація refresh, відкликання всієї сесії при replay/конкурентному refresh, абсолютний строк сесії, ідемпотентний logout та негайна відмова відкликаному access. Окремо перевірені зміна пароля/деактивація, CSRF Origin, credentialed CORS, rate limits, відсутність raw refresh у JSON/БД та формат cookie в API Gateway HTTP API v2 для login/refresh/logout.
+
+OpenAPI: 153 операції, 101 шлях, 119 схем. docs:check перевірив 35 DTO-прикладів та 1032 локальних посилання. Перевірка CommonJS імпорту Lambda пройшла; npm audit --omit=dev: 0 вразливостей.
+
+Ця зміна ще не розгорнута в AWS. Попередні live-перевірки вище стосуються попереднього deployment. Після deploy потрібен повторний login: старі JWT без sid/type більше не приймаються. Browser-перевірка cookie на реальному домені фронтенду залишається перевіркою deployment; SameSite та CORS задаються відповідно до його адреси.

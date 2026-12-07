@@ -19,10 +19,14 @@ export class UsersService implements OnApplicationBootstrap {
   }
   async update(id: string, data: UpdateUserDto) {
     const { password, ...fields } = data;
-    return this.repository.update(id, {
-      ...fields,
-      ...(password ? { passwordHash: await hashPassword(password) } : {}),
-    });
+    return this.repository.updateAccount(
+      id,
+      {
+        ...fields,
+        ...(password ? { passwordHash: await hashPassword(password) } : {}),
+      },
+      password !== undefined || data.isActive === false,
+    );
   }
   async onApplicationBootstrap(): Promise<void> {
     // Explicit, idempotent bootstrap; no public registration endpoint.

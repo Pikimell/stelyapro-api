@@ -50,7 +50,7 @@ npm start
 
 | Напрям | Що реалізовано |
 |---|---|
-| ERP-акаунти й доступ | Перший admin через bootstrap, login за email/password, JWT, ролі, деактивація, створення й редагування акаунтів адміністратором |
+| ERP-акаунти й доступ | Перший admin через bootstrap, login за email/password, cookie AccessToken/RefreshToken, ротація, logout, ролі, деактивація, створення й редагування акаунтів адміністратором |
 | Клієнти | Контактні дані фізичних осіб/компаній, телефон, email, нотатки; пошук, пагінація та сортування. Однаковий телефон дозволений різним клієнтам |
 | Заявки | Публічне приймання форми сайту, ручні заявки, джерело, призначений менеджер, статус і причина втрати; серверний snapshot калькулятора; транзакційна конвертація в замовлення |
 | Замовлення | Згенерований номер, клієнт, адреса, менеджер, примітки, керовані переходи етапів та історія з автором зміни. Оплата обліковується окремо |
@@ -113,15 +113,17 @@ Public media не відкриває файли вкладень ERP-замов�
 | GET | `/docs` | Swagger UI для розробників та тестування |
 | GET | `/docs-json` | OpenAPI JSON для інструментів інтеграції |
 
+POST `/api/v1/auth/refresh` та POST `/api/v1/auth/logout` — також маршрути сесії ERP: refresh потребує RefreshToken cookie, але не чинного access JWT; logout ідемпотентно відкликає надану сесію й очищує cookies. Вони не є функціями клієнтського сайту.
+
 Тобто «без JWT» не завжди означає «для клієнтського сайту»: login належить ERP, а Swagger та status — технічній інтеграції. Документація відкрита також у поточному AWS deployment.
 
 ## Які ендпоінти використовує адмін-панель / ERP
 
-Окремого префікса `/admin` немає. ERP працює із захищеними `/api/v1/...` ресурсами й передає `Authorization: Bearer <accessToken>`. Під «адмін-панеллю» тут мається на увазі інтерфейс працівників: користувачам manager/warehouse/measurer/installer доступні їхні розділи, а не тільки роль admin.
+Окремого префікса `/admin` немає. ERP працює із захищеними `/api/v1/...` ресурсами через HttpOnly AccessToken cookie або `Authorization: Bearer <accessToken>`. Під «адмін-панеллю» тут мається на увазі інтерфейс працівників: користувачам manager/warehouse/measurer/installer доступні їхні розділи, а не тільки роль admin.
 
 | Розділ панелі | Основні ресурси/команди | Що робить UI |
 |---|---|---|
-| Поточна сесія та акаунти | auth/me, users | Отримує актуальну роль; admin створює користувачів, змінює пароль/роль/isActive |
+| Поточна сесія та акаунти | auth/login, auth/me, auth/refresh, auth/logout, users | Отримує актуальну роль; admin створює користувачів, змінює пароль/роль/isActive |
 | CRM | customers, leads, leads/:id/status, leads/:id/convert | Шукає клієнтів, опрацьовує заявки та конвертує їх у замовлення |
 | Замовлення | orders, orders/:id/transitions, вкладені rooms/attachments/stage-history | Веде об’єкт, кімнати, документи й воронку; показує історію етапів |
 | Заміри | measurements, rooms/:roomId/measurements | Додає нову версію креслення й читає попередні |
@@ -250,213 +252,200 @@ Public media не відкриває файли вкладень ERP-замов�
 - Для upload використовуйте видану S3 URL без Bearer JWT сервера: вона підписана окремо. Bearer потрібен для ERP-кроків отримання metadata/URL та confirm.
 - CORS_ORIGINS має включати origin обох фронтендів. Це налаштування браузерного доступу; реальні права даних перевіряють guards.
 
-## Авторизація та робота з акаунтами
+## Авторизація: cookies, AccessToken, RefreshToken та сесії
 
-Нижче описано поточний реалізований механізм і порядок інтеграції фронтенду. Сервер використовує email/password для входу, JWT access token для підтвердження особи та ролі для перевірки доступу до ERP. Вхід підтверджує, **хто користувач**, а роль визначає, **які операції йому дозволені**.
+ERP підтримує дві форми передавання **того самого access JWT**: cookie `AccessToken` або заголовок `Authorization: Bearer <token>`. Login встановлює два HttpOnly cookies; refresh продовжує роботу користувача без повторного введення пароля; logout відкликає сесію в MongoDB й очищає cookies.
 
-### 1. Які облікові дані для чого потрібні
+### 1. Облікові дані та початковий адміністратор
 
-| Значення | Для чого використовується | Хто його використовує |
-|---|---|---|
-| MongoDB user/password у MONGODB_URI | Підключення сервера до віддаленої бази | Тільки сервер |
-| JWT_SECRET | Підпис і перевірка access tokens | Тільки сервер; не передається фронтенду |
-| Email/password ERP-користувача | Вхід через POST /api/v1/auth/login | Людина та форма входу ERP |
-| BOOTSTRAP_ADMIN_EMAIL/PASSWORD | Початкове створення ERP-акаунта admin у MongoDB | Сервер під час ініціалізації |
-| accessToken | Виклики захищених HTTP-маршрутів після входу | Фронтенд передає його в Authorization |
+MONGODB_URI містить credentials сервера до MongoDB. Email/password у login належать ERP-акаунту, а JWT_SECRET використовується тільки сервером для підпису access JWT. Це різні облікові дані; JWT_SECRET і MongoDB password фронтенду не передаються.
 
-MongoDB user не є ERP-користувачем. Зміна пароля в MONGODB_URI не змінює пароль входу до ERP. JWT_SECRET також не є паролем адміністратора.
-
-### 2. Створення першого адміністратора
-
-Публічного signup немає. Перший admin створюється під час ініціалізації застосунку за явно заданими environment variables:
+Публічного signup немає. Перший admin створюється під час старту застосунку за явно заданою парою:
 
 ```dotenv
 BOOTSTRAP_ADMIN_EMAIL=admin@example.com
 BOOTSTRAP_ADMIN_PASSWORD=<власний пароль від 12 до 128 символів>
 ```
 
-Це приклад: вкажіть власні значення у приватному `.env` або deployment environment. Потім запустіть `npm start`. Bootstrap запише користувача у базу, зазначену саме в MONGODB_URI, з такими значеннями:
+Сервер створює `Administrator`, role=admin, isActive=true у базі MONGODB_URI, якщо email ще не існує. Email нормалізується в lowercase. Існуючий акаунт не отримує новий пароль/роль/active-стан через bootstrap. Для нормального login пароль має бути 12–128 символів; bootstrap сам перевіряє тільки мінімум 12, тому не використовуйте для нього пароль понад 128.
 
-- email — без крайових пробілів, у нижньому регістрі;
-- displayName — Administrator;
-- role — admin;
-- isActive — true;
-- passwordHash — обчислений сервером hash пароля.
+Після створення приберіть **обидві** bootstrap-змінні або залиште обидві порожніми. Заданий лише один параметр, невалідний email або короткий пароль зупиняють старт. У Lambda bootstrap відбувається під час ініціалізації застосунку. Якщо локальний API й Lambda використовують ту саму MongoDB, акаунти в них спільні.
 
-Якщо такий email уже існує, bootstrap **не змінює** його пароль, роль, displayName або active-стан. Це не команда скидання пароля й не спосіб повторно активувати акаунт. Повторний запуск з тією самою парою не створює дубліката. Інший email може створити ще одного admin, тому після початкового налаштування bootstrap-пару потрібно прибрати.
+### 2. Які токени створюються
 
-Правила конфігурації:
+| Значення | Формат і призначення | Типовий строк |
+|---|---|---|
+| AccessToken | JWT HS256 для доступу до ERP. Claims: sub=userId, sid=sessionId, type=access, випадковий jti, iat/exp, iss=stelyapro-api, aud=stelyapro-erp | 900 секунд, тобто 15 хвилин |
+| RefreshToken | Непрозорий випадковий токен для оновлення сесії; не JWT. Сервер зберігає тільки SHA-256 hash, а не сам токен | До завершення фіксованої сесії, типово 30 днів від login |
+| Сесія | Запис auth_sessions: userId, expiresAt, revokedAt і версія авторизації користувача | Фіксований expiresAt від login |
 
-1. Обидві bootstrap-змінні відсутні/порожні — сервер запускається без створення адміністратора.
-2. Задана лише одна змінна, невалідний email або пароль коротший за 12 символів — ініціалізація завершується помилкою.
-3. Login DTO обмежує пароль 128 символами. Хоча bootstrap перевіряє лише мінімальну довжину, для створюваного акаунта використовуйте діапазон 12–128, щоб він міг пройти звичайний login.
-4. Після створення акаунта видаліть **обидві** bootstrap-змінні або залиште обидві порожніми. Видалення лише пароля при залишеному email заблокує наступний старт.
+Access JWT підписаний, а не зашифрований; пароль/hash/email/role в payload не записуються. Роль і active-стан перечитуються з MongoDB. Навіть правильно підписаний JWT не відкриває доступ, якщо його сесія прострочена, відкликана або має неактуальну authVersion.
 
-У Lambda bootstrap виконується під час ініціалізації нового застосунку, а не на кожному HTTP-запиті. Зміни deployment environment мають потрапити до Lambda через налаштування/деплой. Якщо локальний API і Lambda використовують одну базу, створений локальним запуском ERP-акаунт буде доступний і для login через Lambda.
+Refresh не пересуває expiresAt сесії на наступні 30 днів: її строк абсолютний. З кожним refresh зменшується залишок часу refresh cookie. Access JWT теж не видається на строк довший за залишок сесії. Після завершення сесії потрібен новий login.
 
-### 3. Вхід: POST /api/v1/auth/login
+### 3. Cookies та налаштування середовища
 
-Маршрут публічний: для нього ще не потрібен JWT. Запит надсилається як JSON:
+Назви case-sensitive: **AccessToken** та **RefreshToken**.
+
+| Атрибут | AccessToken | RefreshToken |
+|---|---|---|
+| HttpOnly | true | true |
+| Path | /api/v1 | /api/v1/auth |
+| Max-Age | expiresIn із відповіді | refreshExpiresIn із відповіді |
+| Secure | Типово false локально, true у production | Так само |
+| SameSite | Типово Lax, налаштовується | Так само |
+| Domain | Типово не заданий: host-only | Так само |
+
+Refresh cookie має вузький Path: браузер надсилає його до auth-маршрутів, а не до всіх бізнес-ресурсів. JavaScript не читає HttpOnly cookies через document.cookie; браузер зберігає й надсилає їх сам. Для сумісності з наявними Bearer-клієнтами accessToken також залишається в JSON відповіді login/refresh. RefreshToken **ніколи** не повертається в JSON. Отже, HttpOnly захищає cookie-сховище, але не робить JSON accessToken недоступним JavaScript; cookie-фронтенд може просто ігнорувати це поле.
+
+```dotenv
+AUTH_ACCESS_TTL_SECONDS=900
+AUTH_REFRESH_TTL_SECONDS=2592000
+AUTH_COOKIE_SECURE=
+AUTH_COOKIE_SAME_SITE=lax
+AUTH_COOKIE_DOMAIN=
+CORS_ORIGINS=http://localhost:3001,http://localhost:3002
+```
+
+- AUTH_ACCESS_TTL_SECONDS: ціле 60–3600.
+- AUTH_REFRESH_TTL_SECONDS: ціле 3600–7776000, тобто максимум 90 днів.
+- Порожній AUTH_COOKIE_SECURE означає автоматичний вибір за NODE_ENV; явно дозволені true/false. У production Secure=false заборонений.
+- AUTH_COOKIE_SAME_SITE: lax, strict або none. Для none обов’язковий Secure=true.
+- AUTH_COOKIE_DOMAIN зазвичай залишайте порожнім: cookie належить hostname API. Якщо задаєте Domain, це hostname без scheme, port або path.
+- CORS_ORIGINS: точні HTTP(S) origins без шляхів, завершального `/` та wildcard; сервер вмикає credentials=true для цього списку.
+
+Для HTTPS API й фронтенду на **різних сайтах** потрібні SameSite=None і Secure=true. Наприклад, localhost-фронтенд і execute-api.amazonaws.com є cross-site. Різні порти одного localhost з однаковою scheme — cross-origin, але same-site; для них зазвичай достатньо Lax і правильного CORS. SameSite=None не скасовує політики браузера щодо third-party cookies: за блокування таких cookies потрібна same-site схема доменів або frontend proxy. Cookie Domain не може довільно поширити cookie між непов’язаними доменами.
+
+### 4. Login: POST /api/v1/auth/login
 
 ```http
 POST /api/v1/auth/login
 Content-Type: application/json
 
-{
-  "email": "admin@example.com",
-  "password": "<ваш пароль>"
-}
+{"email":"admin@example.com","password":"<ваш пароль>"}
 ```
 
-Сервер виконує таку послідовність:
+Послідовність: IP-ліміт → перевірка Origin для браузерного запиту → DTO → пошук активного користувача → scrypt-перевірка пароля → створення сесії та hash refresh-токена в транзакції → видача cookies й access JWT.
 
-1. Перевіряє спільний IP-ліміт login-запитів.
-2. Перевіряє DTO: потрібні email і непорожній рядок password; сторонні поля відхиляються.
-3. Нормалізує email: прибирає крайові пробіли й переводить у lowercase. Пароль не обрізається й не переводиться в інший регістр.
-4. Шукає користувача з цим email та isActive=true.
-5. Перевіряє пароль через scrypt і порівняння hash.
-6. Створює підписаний JWT з ідентифікатором користувача.
+Email обрізається по краях і переводиться в lowercase; пароль не обрізається й не змінює регістр. Невідомий email, неправильний пароль або неактивний акаунт дають однаковий 401 Invalid credentials. Невалідний DTO дає 400. Кожний успішний login створює окрему сесію, тому пристрої можуть працювати незалежно.
 
-Успішна відповідь — HTTP 200:
+Успішна відповідь — 200 і **два окремі Set-Cookie**, а JSON містить:
 
 ```json
 {
-  "accessToken": "<підписаний JWT>",
-  "tokenType": "Bearer",
-  "expiresIn": 3600
+  "accessToken":"<access JWT для сумісності з Bearer-клієнтами>",
+  "tokenType":"Bearer",
+  "expiresIn":900,
+  "refreshExpiresIn":2592000
 }
 ```
 
-Login не повертає користувача або його роль окремим об’єктом. Після успішного входу фронтенд повинен викликати `/api/v1/auth/me` з отриманим токеном.
+refreshExpiresIn відображає залишок часу й може бути на секунду меншим від конфігураційного TTL через час обробки. Відповіді auth мають Cache-Control: no-store. Login не повертає user-об’єкт: актуальні id/email/role отримуйте через `/auth/me`.
 
-Для невідомого email, неправильного пароля та неактивного акаунта повертається однакова відповідь — HTTP 401:
+### 5. Доступ за cookie або Authorization
 
-```json
-{
-  "statusCode": 401,
-  "message": "Invalid credentials"
-}
+Браузерний фронтенд:
+
+```typescript
+const response = await fetch(`${API_BASE_URL}/api/v1/auth/me`, {
+  credentials: 'include',
+});
 ```
 
-Невалідний формат email, відсутні поля, пароль довший за 128 символів або невідомі поля тіла запиту повертають 400, а не 401. Повідомлення DTO можуть бути масивом рядків.
-
-### 4. Що містить JWT і скільки він працює
-
-Access token підписується алгоритмом HS256 із JWT_SECRET. Secret має містити щонайменше 32 символи; без валідного secret сервер не запускається.
-
-| Claim | Значення |
-|---|---|
-| sub | String id користувача з MongoDB; 24 hex-символи ObjectId |
-| iat | Момент видачі, Unix time у секундах |
-| exp | Завершення строку дії: через 3600 секунд після видачі |
-| iss | stelyapro-api |
-| aud | stelyapro-erp |
-
-Пароль, passwordHash, email і роль у payload не записуються. JWT підписаний, але не зашифрований: декодування payload на клієнті не є перевіркою підпису або дозволів. UI може використовувати exp для відображення строку сесії, але остаточне рішення про доступ завжди приймає сервер.
-
-Повторні запити не продовжують строк дії токена. Refresh token і endpoint оновлення токена не реалізовані: після expiry користувач має знову увійти через email/password.
-
-Токен не прив’язується до hostname. Якщо різні середовища мають однакові JWT_SECRET, issuer/audience і відповідного користувача в базі, між ними можливе приймання такого токена. Dev/prod не ізолюються автоматично; відповідні secret і MONGODB_URI задаються окремо в environment.
-
-### 5. Виклик захищених маршрутів
-
-Для кожного ERP-запиту фронтенд додає заголовок:
-
-```text
-Authorization: Bearer <accessToken>
-```
-
-У поточному guard потрібен саме префікс `Bearer` з великою B та один пробіл перед токеном. Не додавайте Bearer двічі. Передавати токен через query-параметр, JSON body, Basic auth або cookie цей механізм не підтримує.
-
-Приклад перевірки поточної сесії:
+Bearеr-клієнт:
 
 ```http
 GET /api/v1/auth/me
 Authorization: Bearer <accessToken>
 ```
 
-Відповідь — HTTP 200:
+Якщо Authorization **присутній**, він має пріоритет над cookie. Невалідний, прострочений або неправильно оформлений заголовок поверне 401, навіть за наявності валідного AccessToken cookie. Сервер не переключає такий запит на інший акаунт із cookies. Якщо заголовок відсутній, перевіряється cookie AccessToken. У cookie/header потрібен саме access JWT; refresh-токен не відкриває бізнес-маршрути.
+
+Сервер перевіряє JWT-підпис/issuer/audience/exp/type/sub/sid, завантажує користувача й сесію з MongoDB, перевіряє їхній зв’язок, isActive, expiresAt, revokedAt та authVersion. Потім RolesGuard перевіряє актуальну роль. Старі JWT, видані до впровадження сесій і без sid/type, більше не приймаються — після цього оновлення потрібно один раз увійти заново.
+
+Успішний `/auth/me`:
 
 ```json
-{
-  "id": "507f1f77bcf86cd799439011",
-  "role": "admin",
-  "email": "admin@example.com"
-}
+{"id":"507f1f77bcf86cd799439011","role":"admin","email":"admin@example.com"}
 ```
 
-`/auth/me` доступний усім п’ятьом активним ERP-ролям. Повертаються тільки id, role та email; displayName у цій відповіді наразі немає.
+Він доступний усім активним ERP-ролям, displayName не повертає. 401 означає відсутній/невалідний доступ або сесію; 403 — відсутню роль чи відхилений Origin для cookie mutation. Відсутність доступу до MongoDB не слід автоматично трактувати як неправильний пароль.
 
-Перед виконанням захищеного controller handler сервер:
+### 6. Refresh: POST /api/v1/auth/refresh
 
-1. Витягує Bearer token із заголовка.
-2. Перевіряє підпис HS256, issuer, audience, строк дії та формат sub.
-3. Завантажує користувача за sub з MongoDB.
-4. Перевіряє, що користувач існує та isActive=true.
-5. Додає до request.user актуальні id, role та email з бази.
-6. Перевіряє, чи дозволена ця роль для конкретного маршруту.
+```typescript
+const response = await fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {
+  method: 'POST',
+  credentials: 'include',
+});
+```
 
-Відсутній/пошкоджений/прострочений токен, неправильний підпис, issuer/audience, некоректний sub, відсутній або неактивний користувач — 401 Unauthorized. Валідний активний користувач без потрібної ролі — 403 Forbidden.
+Чинний AccessToken не потрібен: він може бути прострочений або вже видалений браузером. Сервер читає **лише RefreshToken cookie**, а не refresh із body/query/Authorization. Він перевіряє hash, користувача, строк і стан сесії, позначає старий refresh використаним та створює новий у тій самій транзакції. Відповідь 200 має той самий JSON-формат, що login, і встановлює нові AccessToken/RefreshToken cookies. Access JWT має новий jti навіть при двох операціях в одну секунду.
 
-Користувач перечитується з бази при кожній перевірці захищеного запиту. Зміна ролі або isActive впливає на наступні перевірки, навіть якщо JWT виданий раніше. Це не скасовує запити, що вже пройшли guard і виконуються. При недоступній MongoDB не слід трактувати серверну помилку як доказ неправильного пароля.
+Кожен refresh-токен одноразовий. Використані hash-записи зберігаються до завершення сесії для виявлення replay; TTL-індекси прибирають їх пізніше. Сервер не покладається на миттєве TTL-видалення — expiresAt перевіряється явно.
 
-### 6. Ролі та доступ
+**Повторне використання вже витраченого refresh відкликає всю цю сесію**, включно з новою парою, виданою попереднім refresh. Відкликання комітиться до повернення 401. Невідомий випадковий secret із чужим sessionId не відкликає легітимну сесію.
 
-Ролі не утворюють автоматичної ієрархії. Кожен маршрут явно перелічує дозволені ролі; admin включений до всіх поточних ERP-контролерів. За відсутності Roles metadata захищений маршрут типово дозволяється тільки admin. Metadata окремого handler мають пріоритет над metadata класу контролера.
+При відсутньому, простроченому, відкликаному або повторно використаному refresh повертається 401 і очищуються обидва cookies. Фронтенд припиняє refresh-цикл та показує login.
 
-| Роль | Доступ у поточній реалізації |
+Клієнт має робити **один refresh за раз**. Якщо два конкурентні запити використовують ту саму стару cookie, один може отримати 200, а другий виявить replay і відкличе сесію. Single-flight потрібен також між вкладками: наприклад, через Web Locks/BroadcastChannel. Вікна поблажки для повторного refresh немає. Після невизначеного результату через timeout не робіть нескінченні повтори старого refresh.
+
+### 7. Logout: POST /api/v1/auth/logout
+
+```typescript
+await fetch(`${API_BASE_URL}/api/v1/auth/logout`, {
+  method: 'POST',
+  credentials: 'include',
+});
+```
+
+Logout не потребує чинного access: він може знайти сесію за відомим refresh cookie або перевіреним підписаним access cookie/Bearer JWT, навіть із простроченим exp. Підроблений access не дозволяє відкликати довільну сесію.
+
+Сервер встановлює revokedAt та видає очищення cookies з тими самими Path/Domain/HttpOnly/SameSite/Secure. Відповідь 200: `{"message":"Logged out"}`. Повторний logout або запит без валідних credentials ідемпотентний: також 200 з очищенням cookies. Перевірка Origin усе одно діє.
+
+Після logout access JWT цієї сесії не працює, навіть якщо його exp ще в майбутньому, бо guard читає стан сесії. Logout звичайної пари не зачіпає інші login-сесії користувача. Якщо клієнт одночасно надав credentials різних сесій через header/access cookie/refresh cookie, відкликаються всі підтверджені ними сесії.
+
+Для реального logout потрібен HTTP-запит до сервера. Лише очищення React/store/localStorage не відкликає сесію й не може видалити HttpOnly cookies. Якщо запит logout не дійшов до сервера, UI має показати помилку або повторити logout, а не вважати серверне відкликання завершеним.
+
+### 8. Origin, CSRF та CORS
+
+Cookies надсилаються браузером автоматично, тому cookie-auth mutation (POST/PATCH/DELETE) додатково перевіряє Origin. Login/refresh/logout також проходять цю перевірку. Дозволені точні origins із CORS_ORIGINS і власний origin API; `Origin: null` та довільний сторонній origin відхиляються з 403. Анонімні website endpoints не починають використовувати ERP-cookie як авторизацію.
+
+Браузер сам додає Origin. Для небраузерного клієнта без Origin, який явно працює з cookie jar, передавайте `X-CSRF-Protection: 1`. Це не пароль і не токен доступу: custom header не дозволяє HTML-формі стороннього сайту обійти CORS preflight та перевірку Origin. Наявний небраузерний login без cookies і Sec-Fetch-Site підтриманий для сумісності.
+
+Для cross-origin браузерних запитів потрібні одночасно:
+
+1. `credentials: 'include'` у login/refresh/logout та всіх cookie-auth запитах.
+2. Точний origin фронтенду у CORS_ORIGINS; сервер повертає Access-Control-Allow-Credentials: true.
+3. Сумісні з вашим розміщенням SameSite/Secure та політики браузера щодо third-party cookies.
+
+Не встановлюйте Cookie або Origin вручну в браузерному fetch. Не передавайте Bearer JWT ERP на signed S3 upload URL: це інший механізм підпису.
+
+### 9. Ролі та акаунти
+
+| Роль | Доступ |
 |---|---|
-| admin | Усі поточні ERP-модулі, включно з читанням, створенням і редагуванням users |
-| manager | Бізнес-модулі ERP: клієнти, заявки, замовлення, заміри, каталог, кошториси, працівники, календар, виробіток, склад, виробництво, платежі, контент, звіти та media. Керування users недоступне |
+| admin | Усі поточні ERP-модулі та users |
+| manager | Бізнес-модулі, контент, звіти та media; без керування users |
 | warehouse | materials, warehouses, stock-movements, stock-balances, warehouse-material-settings, production-jobs, reports/low-stock, media та auth/me |
-| measurer | measurements, вкладені rooms/:roomId/measurements, appointments, media та auth/me |
+| measurer | measurements, rooms/:roomId/measurements, appointments, media та auth/me |
 | installer | appointments, media та auth/me |
 
-Назви в таблиці — ресурси під `/api/v1`. Наприклад, warehouse має доступ до materials, але це не відкриває йому material-categories, services або catalog-items. Measurer має доступ до замірів, але не отримує автоматично всі маршрути orders/rooms. Точний перелік методів і дозволів наведений для кожної операції в [довіднику API](docs/reference.md).
+Ролі не успадковують дозволи одна одної; типово захищений handler без Roles дозволяє тільки admin. Це доступ на рівні ресурсу: «тільки мої замовлення/виїзди» та multitenancy не реалізовані. UI показує розділи за `/auth/me`, але кожний запит перевіряється сервером незалежно від кнопок.
 
-Це доступ на рівні ресурсу: зараз немає автоматичного обмеження «лише мої замовлення/виїзди», перевірки членства користувача в конкретній бригаді або поділу на компанії. Дозволений користувачу маршрут appointments не фільтрує записи за його employeeId самостійно.
-
-Фронтенд використовує role з `/auth/me`, щоб показувати відповідні розділи та кнопки. Прихована кнопка не є захистом: сервер перевіряє кожний запит незалежно від UI, а клієнт повинен коректно обробляти 403 після зміни ролі.
-
-### 7. Створення інших ERP-користувачів
-
-Після bootstrap інші акаунти створює активний admin через захищений маршрут:
+Користувачів створює admin, а не публічний signup:
 
 ```http
 POST /api/v1/users
 Authorization: Bearer <adminAccessToken>
 Content-Type: application/json
 
-{
-  "email": "manager@example.com",
-  "displayName": "Менеджер",
-  "role": "manager",
-  "password": "change-this-example-123",
-  "isActive": true
-}
+{"email":"manager@example.com","displayName":"Менеджер","role":"manager","password":"change-this-example-123","isActive":true}
 ```
 
-Пароль у прикладі демонстраційний — оберіть власний. Потрібні email, displayName, role і password; isActive опційний, типово true. Звичайне створення/зміна пароля вимагає 12–128 символів, displayName — непорожній рядок до 120 символів, email — валідна адреса до 254 символів. Окремих правил на великі літери, цифри або спецсимволи немає.
+Email unique й нормалізований до lowercase; пароль 12–128 символів, displayName — до 120. IsActive типово true. Password hash обчислюється сервером через salted scrypt, password/passwordHash/authVersion не повертаються в HTTP. В API немає hard delete users. Employee, team membership і user — різні моделі; створення user не створює їх автоматично.
 
-Сервер сам обчислює passwordHash. Передавати власний passwordHash не можна. Email нормалізується до lowercase та має unique index; конфлікт email повертає 409. Створення повертає 201 з id, email, displayName, role, isActive і timestamps, без password/passwordHash. Після цього новий користувач входить звичайним login.
-
-Усі `/users` маршрути доступні тільки admin: GET список, GET `/:id`, POST та PATCH `/:id`. Менеджер не може створити собі адміністратора або змінити власну роль через цей API. Окремого маршруту саморедагування профілю чи зміни власного пароля для інших ролей немає.
-
-Employee і user — різні моделі. Створення ERP-акаунта автоматично не створює employee, не додає його до team і не призначає виїздів. За потреби admin/manager створює employee окремо та зв’язує його через userId.
-
-### 8. Зміна ролі, пароля та деактивація
-
-Роль змінює admin:
-
-```http
-PATCH /api/v1/users/507f1f77bcf86cd799439011
-Authorization: Bearer <adminAccessToken>
-Content-Type: application/json
-
-{"role":"warehouse"}
-```
-
-Деактивація:
+Admin може змінювати role, password, email, isActive через PATCH `/api/v1/users/{id}`. Приклад деактивації:
 
 ```http
 PATCH /api/v1/users/507f1f77bcf86cd799439011
@@ -466,76 +455,60 @@ Content-Type: application/json
 {"isActive":false}
 ```
 
-Зміна пароля адміністратором:
-
-```http
-PATCH /api/v1/users/507f1f77bcf86cd799439011
-Authorization: Bearer <adminAccessToken>
-Content-Type: application/json
-
-{"password":"new-example-password-123"}
-```
-
-Відповіді PATCH — 200 з оновленим користувачем без hash. Передавайте тільки змінювані поля; null не очищає поле. У поточному API немає hard delete користувача — для припинення доступу використовуйте isActive=false.
-
-| Дія | Що відбувається з уже виданим JWT |
+| Дія | Вплив на вже видані токени |
 |---|---|
-| Зміна role | JWT продовжує підтверджувати id, але наступна перевірка використовує нову роль з MongoDB |
-| isActive=false | Наступна захищена перевірка повертає 401; новий login також повертає 401 |
-| isActive=true після деактивації | Старий непрострочений JWT може знову працювати: blacklist/token version відсутні |
-| Зміна password | Старий JWT не відкликається й може працювати до expiry; наступний login потребує нового пароля |
-| Зміна email | JWT прив’язаний до id; наступний auth/me поверне новий email, а login потребує нової адреси |
-| Зміна JWT_SECRET | Інстанси з новим secret відхиляють старі підписи. Нове значення потрібно узгоджено застосувати до всіх інстансів |
+| Role change | Наступна перевірка використовує нову роль; refresh/login не обов’язкові |
+| Password change | Атомарно збільшує authVersion; попередні access і refresh усіх сесій користувача більше не працюють |
+| isActive=false | Збільшує authVersion і блокує login/access/refresh |
+| Повторна активація | Не відновлює старі сесії: потрібен новий login |
+| Email change | Сесія лишається прив’язаною до id; auth/me поверне новий email, а наступний login потребує нової адреси |
+| JWT_SECRET change | Відхиляє старі access-підписи на інстансах із новим secret; opaque refresh-сесії самі по собі не відкликаються і можуть отримати новий access |
 
-Сервер наразі не захищає від деактивації або пониження ролі останнього admin, зокрема самим цим admin. Перед такою зміною потрібно мати інший активний адміністративний акаунт; bootstrap з email існуючого користувача доступ назад не поверне.
+Реакція на нову версію/деактивацію відбувається на наступній перевірці, не скасовує вже виконувані handler. Окремого self-service password reset, MFA, OAuth чи списку/керування всіма сесіями в API немає. Сервер не захищає від деактивації/пониження ролі останнього admin; bootstrap існуючого email це не скасує.
 
-### 9. Поведінка фронтенду після входу
+### 10. Приклад cookie-фронтенду із single-flight refresh
 
-Послідовність для ERP:
-
-1. Показати форму email/password.
-2. Виконати login без попереднього JWT.
-3. Отримати accessToken та expiresIn.
-4. Викликати `/auth/me`, щоб перевірити сесію й отримати актуальну роль.
-5. Показати доступні для цієї ролі розділи; до кожного ERP-запиту додавати Bearer token.
-6. На 401 очистити клієнтську сесію та показати форму входу. Автоматичного refresh немає.
-7. На 403 показати повідомлення про відсутність дозволу; не повторювати login без потреби. За зміни ролі можна повторно отримати `/auth/me` та оновити UI.
-8. На 429 дочекатися Retry-After; на 5xx/мережевій помилці показати проблему сервера/мережі, а не «неправильний пароль».
-
-Нижче мінімальний приклад для браузерного фронтенду. Це приклад інтеграції, а не готовий frontend-модуль у репозиторії. Він тримає токен тільки в пам’яті: після повного перезавантаження сторінки потрібен новий login.
+Приклад не зберігає JWT у localStorage й використовує cookies, встановлені сервером. JSON accessToken для браузерного сценарію ігнорується. Single-flight працює в межах однієї вкладки; для кількох вкладок потрібна додаткова координація.
 
 ```typescript
-const API_BASE_URL = 'http://localhost:3000'; // Для ERP задайте URL свого API.
-let accessToken: string | null = null;
+const API_BASE_URL = 'http://localhost:3000';
+let refreshing: Promise<void> | null = null;
 
 type Me = { id: string; role: string; email: string };
 
-function logout(): void {
-  accessToken = null;
-  // Також очистіть user state, кеш приватних даних і поверніть UI до форми входу.
+async function refreshOnce(): Promise<void> {
+  if (!refreshing) {
+    refreshing = fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {
+      method: 'POST',
+      credentials: 'include',
+    }).then(response => {
+      if (!response.ok) {
+        throw Object.assign(new Error('Refresh failed'), {
+          status: response.status,
+          retryAfter: response.headers.get('Retry-After'),
+        });
+      }
+    }).finally(() => { refreshing = null; });
+  }
+  return refreshing;
 }
 
-async function apiRequest<T>(
-  path: string,
-  options: { method?: string; body?: unknown } = {},
-): Promise<T> {
-  const headers: Record<string, string> = {};
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
-
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method: options.method ?? 'GET',
-    headers,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+async function apiRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const send = () => fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    credentials: 'include',
   });
+  let response = await send();
+  if (response.status === 401) {
+    // Один refresh та максимум один повтор запиту. Не обгортайте цим login/refresh/logout.
+    await refreshOnce();
+    response = await send();
+  }
   const data = await response.json();
-
-  if (response.status === 401) logout();
   if (!response.ok) {
-    // UI обробляє status, message та retryAfter окремо для 400/401/403/429/5xx.
     throw Object.assign(new Error('API request failed'), {
       status: response.status,
-      message: data.message ?? 'API request failed',
+      details: data.message,
       retryAfter: response.headers.get('Retry-After'),
     });
   }
@@ -543,70 +516,62 @@ async function apiRequest<T>(
 }
 
 async function login(email: string, password: string): Promise<Me> {
-  logout();
-  const result = await apiRequest<{
-    accessToken: string;
-    tokenType: 'Bearer';
-    expiresIn: number;
-  }>('/api/v1/auth/login', { method: 'POST', body: { email, password } });
+  const response = await fetch(`${API_BASE_URL}/api/v1/auth/login`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ email, password }),
+  });
+  if (!response.ok) throw new Error('Login failed');
+  return apiRequest<Me>('/api/v1/auth/me');
+}
 
-  accessToken = result.accessToken;
-  try {
-    return await apiRequest<Me>('/api/v1/auth/me');
-  } catch (error) {
-    logout();
-    throw error;
-  }
+async function logout(): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}/api/v1/auth/logout`, {
+    method: 'POST',
+    credentials: 'include',
+  });
+  if (!response.ok) throw new Error('Logout failed');
+  // Тепер очистіть user state/приватний кеш і покажіть форму входу.
 }
 ```
 
-Для production API_BASE_URL має вказувати на ваш HTTPS API. Коли ERP і сервер мають різні origin, origin ERP потрібно додати до CORS_ORIGINS. CORS не підписує JWT й не замінює серверні guards.
+Для мутацій повтор після 401 допустимий, бо AuthGuard не пустив перший запит до бізнес-handler. Не використовуйте загальний retry після 5xx/timeout, зокрема для платежів, і не повторюйте body-потоки, які вже спожиті. 403 не запускає refresh; він означає проблему ролі/Origin. Якщо refresh повернув 401 — завершити клієнтську сесію й показати login, без нескінченного циклу. Для 429 враховуйте Retry-After.
 
-Backend не встановлює сесійну cookie. Самого `credentials: 'include'` для входу недостатньо: чинний контракт потребує Authorization header. Якщо фронтенд обирає інше зберігання токена, він сам реалізує його життєвий цикл; сервер не синхронізує сесії різних вкладок і не надає session storage endpoint. Пароль та JWT_SECRET не потрібні для звичайних запитів після login; не додавайте їх до кожного запиту.
+На повному перезавантаженні SPA спочатку викличте `/auth/me`; при 401 виконайте один refresh і повтор me. Пароль для цього не потрібен, поки refresh-сесія дійсна.
 
-### 10. Logout, завершення сесії та відновлення доступу
+### 11. Curl та Swagger
 
-Серверного `/auth/logout` немає. Logout у прикладі — видалення accessToken та приватного стану на клієнті. Він не відкликає копії цього JWT на інших пристроях/вкладках; такі копії можуть працювати до expiry, доки акаунт активний і підпис приймається сервером.
+У небраузерному клієнті cookies можна зберігати в локальному cookie jar. Наведені credentials демонстраційні; використайте власні, а файл із токенами не комітьте.
 
-Втрачені дані доступу зараз обробляє інший активний admin через PATCH `/users/:id` із новим password. Email-листів, forgot/reset-password tokens або публічного password reset endpoint немає. Bootstrap не відновлює вже існуючий акаунт.
+```sh
+umask 077
+API=http://localhost:3000
+curl -c .auth-cookies -H 'Content-Type: application/json' \
+  -d '{"email":"admin@example.com","password":"<ваш пароль>"}' "$API/api/v1/auth/login"
+curl -b .auth-cookies "$API/api/v1/auth/me"
+curl -b .auth-cookies -c .auth-cookies -H 'X-CSRF-Protection: 1' -X POST "$API/api/v1/auth/refresh"
+curl -b .auth-cookies -c .auth-cookies -H 'X-CSRF-Protection: 1' -X POST "$API/api/v1/auth/logout"
+```
 
-Наразі також немає refresh tokens, переліку активних сесій, «вийти з усіх пристроїв», відкликання окремого JWT, OAuth/Google login, MFA чи email verification. Ці функції не слід показувати у фронтенді як доступні без окремої реалізації backend-контрактів.
+Swagger `/docs` на тому самому API може працювати з HttpOnly cookies: виконайте login через Try it out, потім me/refresh/logout. Браузер приймає Set-Cookie автоматично; JavaScript не може вручну встановити Cookie header через Authorize. Для Bearer-сценарію вставте JSON accessToken у bearer-поле Authorize без повторного префікса Bearer. Якщо тестуєте cookie-сценарій, приберіть прострочений Bearer із Authorize: явний заголовок має пріоритет.
 
-### 11. Ліміти та типові помилки авторизації
+### 12. Помилки й межі реалізації
 
-Login має окремий ліміт 10 запитів за хвилину на IP; усі `/api/v1/public/*` разом — 60 за хвилину на IP. Це незалежні fixed-window лічильники в MongoDB, спільні для Lambda-інстансів. У login-ліміт потрапляють і успішні, і неуспішні запити, включно з помилками DTO. Для користувачів за одним NAT ліміт може бути спільним.
-
-При перевищенні повертаються HTTP 429 і заголовок Retry-After із кількістю секунд до кінця поточної хвилини. Цей механізм не є account lockout: неактивний/заблокований акаунт через isActive і тимчасовий IP-ліміт — різні речі. Інші ERP-маршрути цей guard зараз не обмежує таким лічильником.
-
-| Ситуація | Очікувана поведінка фронтенду |
+| Ситуація | Реакція |
 |---|---|
-| Login 400 | Показати помилки email/password або невідомих полів |
-| Login 401 | Показати загальне повідомлення про невдалі дані входу; не стверджувати, чи існує email |
-| Захищений запит 401 | Очистити сесію й запросити новий вхід; перевірити expiry, заголовок і active-стан |
-| Захищений запит 403 | Користувач автентифікований, але роль не дозволяє операцію; показати відмову доступу |
-| Створення/зміна user 409 | Email конфліктує з іншим акаунтом; не повторювати create без зміни даних |
-| 429 | Виконати затримку за Retry-After; не запускати нескінченний retry login |
-| 5xx або мережевий збій | Показати проблему сервера/мережі; не перетворювати її автоматично на помилку пароля |
-| JWT працює локально, але не в Lambda | Звірити environment JWT_SECRET, issuer/audience та існування/active-стан користувача у відповідній базі |
+| Login 400/401 | Виправити DTO або показати невдалі дані входу; відсутність email/неактивність не розкриваються окремо |
+| ERP 401 | Один refresh і повтор; якщо refresh 401 — новий login |
+| Refresh 401 | Обидва cookies очищуються; сесія може бути прострочена, відкликана або виявлено replay |
+| 403 | Не запускати refresh; перевірити роль або Origin/CORS/CSRF заголовок |
+| 429 | Ліміт IP, дочекатися Retry-After |
+| 5xx/мережевий timeout | Не вважати, що операція точно не виконалася; не робити нескінченні повтори refresh або фінансового create |
 
-### 12. Паролі та межі публічного доступу
+Login обмежений 10 запитами/хв/IP. Refresh і logout мають кожен окремий ліміт 60/хв/IP. Public website API разом — ще один незалежний ліміт 60/хв/IP. Лічильники спільні для Lambda-інстансів; NAT може об’єднувати користувачів під одним IP.
 
-Звичайний create/update user не зберігає password у відкритому вигляді: сервер генерує випадкову 16-byte salt, отримує 64-byte scrypt key і записує passwordHash у форматі salt:hash. Перевірка використовує timingSafeEqual для ключів однакової довжини. Password hash типово не вибирається Mongoose-запитами; login вибирає його явно для перевірки. HTTP-серіалізація додатково прибирає password/passwordHash із відповідей, включно зі списками.
+Logout відкликає поточні надані сесії, але окремого endpoint «logout all devices» немає. Зміна пароля/деактивація інвалідовують попередні сесії через authVersion. Вихідні account records сумісні з authVersion=0; після першого впровадження cookie-сесій старі безсесійні access JWT потрібно замінити новим login.
 
-Публічні website-маршрути не потребують JWT: читання published-контенту, попередній калькулятор, створення lead та download медіа, дозволених published portfolio. Це не дає публічного доступу до ERP-даних. Status `GET /` і Swagger `/docs`/`/docs-json` також відкриті.
-
-За замовчуванням будь-який новий NestJS controller handler проходить глобальні AuthGuard і RolesGuard. Щоб зробити його публічним, розробник явно додає Public metadata; для розширення доступу — Roles. Додавання нового endpoint потрібно супроводжувати перевіркою відповідних guards і Swagger-опису.
-
-### 13. Перевірка через Swagger
-
-1. Відкрити `/docs` на потрібному сервері.
-2. Розгорнути POST `/api/v1/auth/login`, натиснути Try it out і надіслати власні email/password.
-3. Скопіювати тільки значення accessToken з відповіді 200.
-4. Натиснути Authorize та вставити токен у bearer-поле без додаткового префікса Bearer; Swagger додає його до Authorization header.
-5. Виконати GET `/api/v1/auth/me` й перевірити id/role/email.
-6. Викликати потрібний ERP-маршрут. 403 означає перевірку дозволів ролі, а не обов’язково проблему токена.
-
-Повні поля auth/users DTO, коди відповідей і дозволи інших маршрутів також доступні в [довіднику API](docs/reference.md); деталі environment та Lambda — в [посібнику експлуатації](docs/operations.md).
+Сервер не зберігає у відкритому вигляді ані пароль, ані refresh secret: пароль — salted scrypt hash, refresh — SHA-256 від випадкового 256-bit secret-токена. TLS, XSS-захист фронтенду та політики cookies браузера все одно залишаються частиною інтеграції. Докладні контракти — [reference.md](docs/reference.md), конфігурація — [operations.md](docs/operations.md).
 
 ## Пагінація та сортування
 

@@ -4,13 +4,21 @@
 
 Практичний приклад інтеграції — [workflow.md](workflow.md), покрокове налаштування — [operations.md](operations.md), усі HTTP-операції та поля — [reference.md](reference.md). У цьому файлі зібрані спільні правила; умови конкретних бізнес-команд наведені також у наскрізному сценарії.
 
-## Доступ
+## Доступ і cookie-сесії
 
-`POST /auth/login` приймає `{ "email": "...", "password": "..." }` і повертає `{ "accessToken", "tokenType": "Bearer", "expiresIn": 3600 }`. Захищені запити потребують `Authorization: Bearer <token>`. `/auth/me` доступний усім активним ERP-ролям.
+POST /api/v1/auth/login приймає email/password, встановлює HttpOnly AccessToken (Path=/api/v1) та RefreshToken (Path=/api/v1/auth), повертає accessToken/tokenType/expiresIn/refreshExpiresIn. Access JWT типово діє 900 секунд; сесія й refresh мають абсолютний строк 30 днів від login. Access також лишається в JSON для Bearer-клієнтів, refresh — тільки в cookie.
 
-Admin має доступ до всього. Manager — до бізнес-ресурсів, але не керування users. Warehouse має доступ до materials, inventory, production і low-stock; ця роль не успадковує всі дозволи manager. Measurer — до measurements і scheduling. Installer — до scheduling. Media доступні всім активним ERP-ролям. Ці дозволи на рівні ресурсу; обмеження «лише власні виїзди» не вводилося.
+POST /api/v1/auth/refresh читає RefreshToken cookie без вимоги чинного access JWT. У транзакції він витрачає старий refresh і створює новий. Повторне використання витраченого токена відкликає сесію; конкурентні refresh одного токена також вважаються replay. Виконуйте один refresh за раз, включно з координацією вкладок. При 401 cookies очищуються; потрібен login.
 
-Публічні: `GET /`, `/public/solutions`, `/public/portfolio`, `/public/testimonials`, `/public/faq`, `/public/media/:id/download`, `POST /public/calculations`, `/public/leads`, а також login. Swagger відкритий.
+POST /api/v1/auth/logout відкликає сесії, підтверджені наданими refresh/access cookies або Bearer access (навіть простроченим), і очищує cookies. Ідемпотентна відповідь 200: {"message":"Logged out"}. Інші login-сесії зазвичай не зачіпаються. JWT відкликаної сесії більше не працює через перевірку auth_sessions у guard.
+
+Захищені маршрути приймають Authorization: Bearer або AccessToken cookie. Явний Authorization має пріоритет і не допускає fallback на cookie при помилці. Сервер перевіряє type=access/sub/sid, підпис/exp/issuer/audience, активного користувача, сесію та authVersion. Зміна пароля й деактивація інвалідовують старі сесії; повторна активація їх не відновлює. Старі JWT без sid/type після цього оновлення потребують нового login.
+
+Браузер використовує credentials: include. CORS_ORIGINS — точний список frontend origins, credentials=true; unsafe cookie-auth запити й auth POST потребують дозволеного Origin. Для cookie-клієнта без Origin потрібен X-CSRF-Protection: 1. SameSite типово Lax, Secure типово true у production; для cross-site HTTPS використовуйте None+Secure. Logout/refresh позначені Public metadata, бо не потребують чинного access, але refresh усе одно вимагає валідний refresh cookie, а CSRF-перевірка не вимикається.
+
+Admin має доступ до всього. Manager — до бізнес-ресурсів, але не users. Warehouse — до materials, inventory, production, low-stock і media. Measurer — до measurements, scheduling і media. Installer — до scheduling і media. Auth/me доступний усім п’ятьом ролям. Обмеження на «лише власні записи» не реалізоване.
+
+Публічні website-маршрути: /public/solutions, /public/portfolio, /public/testimonials, /public/faq, /public/media/:id/download, /public/calculations, /public/leads. Swagger і GET / також відкриті. Вичерпний опис сесій, cookie-атрибутів, приклади фронтенду та всі конфігураційні параметри наведено в [README](../README.md).
 
 ## Списки
 

@@ -80,7 +80,7 @@ export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
     .setDescription(
       `REST API for the public website and ERP. Base path: /api/v1.
 
-Authenticate with POST /api/v1/auth/login and paste accessToken into Authorize. JWT expires in 3600 seconds; no public registration or refresh endpoint. Roles are shown per operation and in x-roles. Public operations have no bearer requirement.
+POST /api/v1/auth/login creates a session and sets HttpOnly AccessToken (JWT, default 900 seconds) and RefreshToken (opaque, default absolute 30 days) cookies. POST /api/v1/auth/refresh rotates the refresh cookie and returns a new pair; replay revokes the session. POST /api/v1/auth/logout revokes the current session and clears cookies. AccessToken is also returned in JSON for Bearer clients; RefreshToken is cookie-only. An explicit Authorization header takes precedence over AccessToken cookie. Password changes and account deactivation invalidate prior sessions. Browser fetch uses credentials: include; CORS allows only configured origins. Cookie mutations require an allowed Origin or X-CSRF-Protection: 1 for non-browser clients. No public registration endpoint.
 
 Lists return { items, meta }. Defaults: page=1, limit=20, sortBy=createdAt, sortOrder=desc. page is 1–10000; limit is 1–100. Allowed sort fields and filters are resource-specific; unsupported inputs return 400. Equal values use id as a stable tie-breaker. search is literal, case-insensitive, not a client-supplied regex.
 
@@ -88,10 +88,12 @@ Money and quantities are decimal strings, not JSON numbers. Dates are ISO 8601; 
 
 MongoDB transactions require a replica set. Production area shrinkage uses the explicit MVP assumption area × (1 − percent/100)². File operations require an existing S3 bucket. The public calculator is preliminary, not an accepted estimate.
 
-Login: 10 requests/minute/IP. All public API routes combined: 60/minute/IP. Fixed windows, shared through MongoDB. On 429 observe Retry-After. Ordinary POST creation has no general Idempotency-Key; do not blindly retry payments.`,
+Login: 10 requests/minute/IP; refresh and logout each have independent 60/minute/IP limits. All public website API routes combined: 60/minute/IP. Fixed windows, shared through MongoDB. On 429 observe Retry-After. Ordinary POST creation has no general Idempotency-Key; do not blindly retry payments.`,
     )
     .setVersion('0.1.0')
     .addBearerAuth()
+    .addCookieAuth('AccessToken', { type: 'apiKey', in: 'cookie' }, 'cookieAccess')
+    .addCookieAuth('RefreshToken', { type: 'apiKey', in: 'cookie' }, 'cookieRefresh')
     .build();
   const document = SwaggerModule.createDocument(app, config);
   const schemas = ((document.components ??= {}).schemas ??= {});
@@ -106,12 +108,18 @@ Login: 10 requests/minute/IP. All public API routes combined: 60/minute/IP. Fixe
     },
     LoginResponse: {
       type: 'object',
-      required: ['accessToken', 'tokenType', 'expiresIn'],
+      required: ['accessToken', 'tokenType', 'expiresIn', 'refreshExpiresIn'],
       properties: {
         accessToken: { type: 'string' },
         tokenType: { type: 'string', enum: ['Bearer'] },
-        expiresIn: { type: 'integer', example: 3600 },
+        expiresIn: { type: 'integer', example: 900 },
+        refreshExpiresIn: { type: 'integer', example: 2592000 },
       },
+    },
+    LogoutResponse: {
+      type: 'object',
+      required: ['message'],
+      properties: { message: { type: 'string', example: 'Logged out' } },
     },
     CurrentUserResponse: {
       type: 'object',
@@ -246,14 +254,19 @@ Login: 10 requests/minute/IP. All public API routes combined: 60/minute/IP. Fixe
       const access = metadata.get(operation.operationId ?? '');
       if (access) {
         Object.assign(operation, { 'x-public': access.public, 'x-roles': access.roles });
-        operation.security = access.public ? [] : [{ bearer: [] }];
+        operation.security = access.public ? [] : [{ bearer: [] }, { cookieAccess: [] }];
+        if (path.endsWith('/auth/refresh')) operation.security = [{ cookieRefresh: [] }];
       }
       operation.summary ||= `${method.toUpperCase()} ${path}`;
       const suffix = path.split('/').at(-1)!;
       const paragraphs = [
         operation.description,
         access?.public
-          ? 'Access: public.'
+          ? path.endsWith('/auth/refresh')
+            ? 'Access: valid RefreshToken cookie; current AccessToken is not required.'
+            : path.endsWith('/auth/logout')
+              ? 'Access: optional refresh/access credentials; logout is idempotent and clears cookies.'
+              : 'Access: public.'
           : `Allowed roles: ${access?.roles.join(', ') ?? 'admin'}.`,
         commandDescriptions[suffix],
       ];
@@ -297,7 +310,9 @@ Login: 10 requests/minute/IP. All public API routes combined: 60/minute/IP. Fixe
       if (response && !('$ref' in response) && !response.description)
         response.description = 'Successful response.';
       let schemaName: string | undefined;
-      if (path.endsWith('/auth/login')) schemaName = 'LoginResponse';
+      if (path.endsWith('/auth/login') || path.endsWith('/auth/refresh'))
+        schemaName = 'LoginResponse';
+      else if (path.endsWith('/auth/logout')) schemaName = 'LogoutResponse';
       else if (path.endsWith('/auth/me')) schemaName = 'CurrentUserResponse';
       else if (path.endsWith('/public/leads') && method === 'post')
         schemaName = 'PublicLeadResponse';
@@ -358,6 +373,34 @@ Login: 10 requests/minute/IP. All public API routes combined: 60/minute/IP. Fixe
           description: 'Paginated quantities below configured thresholds.',
           content: { 'application/json': { schema: page('LowStockResponse') } },
         };
+      if (path.startsWith('/api/v1/auth/')) {
+        const successful = operation.responses[status];
+        if (successful && !('$ref' in successful)) {
+          successful.headers = {
+            ...(successful.headers ?? {}),
+            'Cache-Control': { schema: { type: 'string', example: 'no-store' } },
+          };
+          if (method === 'post')
+            successful.headers['Set-Cookie'] = {
+              description:
+                'Two separate Set-Cookie values for HttpOnly AccessToken and RefreshToken. Refresh never appears in JSON. Logout expires both cookies with matching Path/Domain.',
+              schema: { type: 'array', items: { type: 'string' } },
+            };
+        }
+      }
+      if (
+        ['post', 'patch', 'delete'].includes(method) &&
+        (!access?.public || path.startsWith('/api/v1/auth/'))
+      ) {
+        (operation.parameters ??= []).push({
+          name: 'X-CSRF-Protection',
+          in: 'header',
+          required: false,
+          schema: { type: 'string', enum: ['1'] },
+          description:
+            'Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential.',
+        });
+      }
       const errors: Record<string, string> = {
         '400': 'Invalid DTO, unsupported query or business rule violation.',
         '500': 'Unexpected server error. Check current state before retrying writes.',
@@ -369,16 +412,20 @@ Login: 10 requests/minute/IP. All public API routes combined: 60/minute/IP. Fixe
         });
       if (path.endsWith('/auth/login'))
         errors['401'] = 'Invalid login credentials or inactive account.';
+      if (path.endsWith('/auth/refresh'))
+        errors['401'] = 'Missing, expired, revoked or replayed RefreshToken. Cookies are cleared.';
+      if (path.startsWith('/api/v1/auth/') && method === 'post')
+        errors['403'] = 'Cookie CSRF/Origin check failed.';
       if (path.includes('{'))
         errors['404'] =
           'Referenced resource not found (some reference validation failures return 400).';
       if (
         ['post', 'patch', 'delete'].includes(method) &&
-        !path.endsWith('/auth/login') &&
+        !path.startsWith('/api/v1/auth/') &&
         !path.endsWith('/calculations')
       )
         errors['409'] = 'Unique constraint or resource state conflict. Reload before retrying.';
-      if (path.includes('/public/') || path.endsWith('/auth/login'))
+      if (path.includes('/public/') || (path.startsWith('/api/v1/auth/') && method === 'post'))
         errors['429'] = 'Rate limit reached. Observe the Retry-After header.';
       if (path.includes('/media'))
         errors['503'] = 'S3 not configured or object metadata unavailable.';

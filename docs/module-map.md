@@ -19,7 +19,7 @@
 | `scheduling` | `appointments` |
 | `users` | `users` |
 | `workforce` | `work-shifts`, `work-logs` |
-| `auth` | login, me, JWT/roles/rate limits |
+| `auth` | login, me, refresh, logout; auth_sessions, auth_refresh_credentials; cookie/Bearer JWT, roles, CSRF, rate limits |
 | `calculations` | попередній серверний розрахунок |
 | `reporting` | dashboard, order-financials, debts, low-stock |
 | `health` | GET / |

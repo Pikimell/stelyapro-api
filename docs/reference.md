@@ -22,9 +22,15 @@ Access: public.
 
 ### POST /api/v1/auth/login
 
+Sets HttpOnly AccessToken and RefreshToken cookies. Access token is also returned for Bearer clients; refresh token is cookie-only.
+
 Access: public.
 
 **Доступ:** публічний.
+
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [LoginDto](#schema-logindto). Обов’язкове.
 
@@ -33,6 +39,52 @@ Access: public.
 | 200 | [LoginResponse](#schema-loginresponse) | Successful response. |
 | 400 | [ErrorResponse](#schema-errorresponse) | Invalid DTO, unsupported query or business rule violation. |
 | 401 | [ErrorResponse](#schema-errorresponse) | Invalid login credentials or inactive account. |
+| 403 | [ErrorResponse](#schema-errorresponse) | Cookie CSRF/Origin check failed. |
+| 429 | [ErrorResponse](#schema-errorresponse) | Rate limit reached. Observe the Retry-After header. |
+| 500 | [ErrorResponse](#schema-errorresponse) | Unexpected server error. Check current state before retrying writes. |
+
+### POST /api/v1/auth/refresh
+
+Reads RefreshToken cookie even when AccessToken expired. One-use rotation; replay revokes the entire login session. Session lifetime is fixed from login.
+
+Access: valid RefreshToken cookie; current AccessToken is not required.
+
+**Доступ:** RefreshToken cookie; чинний AccessToken не потрібен.
+
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
+**Тіло:** DTO не оголошений; для команд без параметрів можна надсилати `{}`. Не передавайте службові поля.
+
+| HTTP | Відповідь | Значення |
+|---|---|---|
+| 200 | [LoginResponse](#schema-loginresponse) | Successful response. |
+| 400 | [ErrorResponse](#schema-errorresponse) | Invalid DTO, unsupported query or business rule violation. |
+| 401 | [ErrorResponse](#schema-errorresponse) | Missing, expired, revoked or replayed RefreshToken. Cookies are cleared. |
+| 403 | [ErrorResponse](#schema-errorresponse) | Cookie CSRF/Origin check failed. |
+| 429 | [ErrorResponse](#schema-errorresponse) | Rate limit reached. Observe the Retry-After header. |
+| 500 | [ErrorResponse](#schema-errorresponse) | Unexpected server error. Check current state before retrying writes. |
+
+### POST /api/v1/auth/logout
+
+Idempotent. Accepts refresh cookie or a signed access cookie/Bearer token, including an expired access token. Revoked sessions can no longer access ERP routes.
+
+Access: optional refresh/access credentials; logout is idempotent and clears cookies.
+
+**Доступ:** надана сесія або ідемпотентне очищення без credentials.
+
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
+**Тіло:** DTO не оголошений; для команд без параметрів можна надсилати `{}`. Не передавайте службові поля.
+
+| HTTP | Відповідь | Значення |
+|---|---|---|
+| 200 | [LogoutResponse](#schema-logoutresponse) | Successful response. |
+| 400 | [ErrorResponse](#schema-errorresponse) | Invalid DTO, unsupported query or business rule violation. |
+| 403 | [ErrorResponse](#schema-errorresponse) | Cookie CSRF/Origin check failed. |
 | 429 | [ErrorResponse](#schema-errorresponse) | Rate limit reached. Observe the Retry-After header. |
 | 500 | [ErrorResponse](#schema-errorresponse) | Unexpected server error. Check current state before retrying writes. |
 
@@ -83,6 +135,10 @@ Allowed roles: admin.
 
 **Доступ:** `admin`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateUserDto](#schema-createuserdto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -124,6 +180,7 @@ Only explicitly writable DTO fields are accepted. Omit unchanged fields; null is
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateUserDto](#schema-updateuserdto). Обов’язкове.
 
@@ -169,6 +226,10 @@ Allowed roles: admin, manager.
 
 **Доступ:** `admin`, `manager`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateCustomerDto](#schema-createcustomerdto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -210,6 +271,7 @@ Only explicitly writable DTO fields are accepted. Omit unchanged fields; null is
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateCustomerDto](#schema-updatecustomerdto). Обов’язкове.
 
@@ -250,6 +312,7 @@ Atomically creates/selects a customer, creates an order and marks the lead conve
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [ConvertLeadDto](#schema-convertleaddto). Обов’язкове.
 
@@ -272,6 +335,7 @@ Allowed roles: admin, manager.
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [ChangeLeadStatusDto](#schema-changeleadstatusdto). Обов’язкове.
 
@@ -319,6 +383,10 @@ Allowed roles: admin, manager.
 
 **Доступ:** `admin`, `manager`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateLeadDto](#schema-createleaddto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -362,6 +430,7 @@ PATCH restrictions: converted leads are immutable. State is changed through the 
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateLeadDto](#schema-updateleaddto). Обов’язкове.
 
@@ -421,6 +490,7 @@ Allowed roles: admin, manager.
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `orderId` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [CreateRoomDto](#schema-createroomdto). Обов’язкове.
 
@@ -480,6 +550,7 @@ Allowed roles: admin, manager.
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `orderId` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [CreateOrderAttachmentDto](#schema-createorderattachmentdto). Обов’язкове.
 
@@ -541,6 +612,7 @@ Moves the order to the next allowed stage and appends history in one transaction
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [TransitionOrderDto](#schema-transitionorderdto). Обов’язкове.
 
@@ -588,6 +660,10 @@ Allowed roles: admin, manager.
 
 **Доступ:** `admin`, `manager`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateOrderDto](#schema-createorderdto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -631,6 +707,7 @@ PATCH restrictions: customerId and source are immutable, including resubmitting 
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateOrderDto](#schema-updateorderdto). Обов’язкове.
 
@@ -703,6 +780,7 @@ PATCH restrictions: parent order must be new or measured. Rooms are locked after
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateRoomDto](#schema-updateroomdto). Обов’язкове.
 
@@ -819,6 +897,7 @@ Only explicitly writable DTO fields are accepted. Omit unchanged fields; null is
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateOrderAttachmentDto](#schema-updateorderattachmentdto). Обов’язкове.
 
@@ -837,6 +916,10 @@ Only explicitly writable DTO fields are accepted. Omit unchanged fields; null is
 Allowed roles: admin, manager.
 
 **Доступ:** `admin`, `manager`.
+
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [CalculateDto](#schema-calculatedto). Обов’язкове.
 
@@ -895,6 +978,10 @@ Allowed roles: admin, manager.
 
 **Доступ:** `admin`, `manager`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateMaterialCategoryDto](#schema-creatematerialcategorydto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -936,6 +1023,7 @@ Only explicitly writable DTO fields are accepted. Omit unchanged fields; null is
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateMaterialCategoryDto](#schema-updatematerialcategorydto). Обов’язкове.
 
@@ -983,6 +1071,10 @@ Allowed roles: admin, manager, warehouse.
 
 **Доступ:** `admin`, `manager`, `warehouse`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateMaterialDto](#schema-creatematerialdto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -1024,6 +1116,7 @@ Only explicitly writable DTO fields are accepted. Omit unchanged fields; null is
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateMaterialDto](#schema-updatematerialdto). Обов’язкове.
 
@@ -1070,6 +1163,10 @@ Allowed roles: admin, manager.
 
 **Доступ:** `admin`, `manager`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateServiceDto](#schema-createservicedto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -1111,6 +1208,7 @@ Only explicitly writable DTO fields are accepted. Omit unchanged fields; null is
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateServiceDto](#schema-updateservicedto). Обов’язкове.
 
@@ -1157,6 +1255,10 @@ Allowed roles: admin, manager.
 
 **Доступ:** `admin`, `manager`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateCatalogItemDto](#schema-createcatalogitemdto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -1198,6 +1300,7 @@ Only explicitly writable DTO fields are accepted. Omit unchanged fields; null is
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateCatalogItemDto](#schema-updatecatalogitemdto). Обов’язкове.
 
@@ -1300,6 +1403,7 @@ Allowed roles: admin, manager, measurer.
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `roomId` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [CreateRoomMeasurementDto](#schema-createroommeasurementdto). Обов’язкове.
 
@@ -1371,6 +1475,7 @@ PATCH restrictions: draft only; discount must not exceed subtotal. Currency is i
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateEstimateDto](#schema-updateestimatedto). Обов’язкове.
 
@@ -1430,6 +1535,7 @@ Allowed roles: admin, manager.
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `orderId` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [CreateEstimateDto](#schema-createestimatedto). Обов’язкове.
 
@@ -1454,6 +1560,7 @@ Accepts a non-empty draft/sent estimate. Supersedes the previous accepted versio
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **Тіло:** DTO не оголошений; для команд без параметрів можна надсилати `{}`. Не передавайте службові поля.
 
@@ -1476,6 +1583,7 @@ Allowed roles: admin, manager.
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [EstimateStatusDto](#schema-estimatestatusdto). Обов’язкове.
 
@@ -1535,6 +1643,7 @@ Allowed roles: admin, manager.
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [EstimateItemDto](#schema-estimateitemdto). Обов’язкове.
 
@@ -1560,6 +1669,7 @@ Replaces the entire draft estimate item, not a partial merge. Send all required 
 |---|---|---|---|---|
 | `id` | path | так | string | — |
 | `itemId` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [EstimateItemDto](#schema-estimateitemdto). Обов’язкове.
 
@@ -1583,6 +1693,7 @@ Allowed roles: admin, manager.
 |---|---|---|---|---|
 | `id` | path | так | string | — |
 | `itemId` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **Тіло:** DTO не оголошений; для команд без параметрів можна надсилати `{}`. Не передавайте службові поля.
 
@@ -1642,6 +1753,7 @@ Allowed roles: admin, manager.
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `teamId` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [CreateTeamMemberDto](#schema-createteammemberdto). Обов’язкове.
 
@@ -1688,6 +1800,10 @@ Allowed roles: admin, manager.
 
 **Доступ:** `admin`, `manager`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateEmployeeDto](#schema-createemployeedto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -1729,6 +1845,7 @@ Only explicitly writable DTO fields are accepted. Omit unchanged fields; null is
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateEmployeeDto](#schema-updateemployeedto). Обов’язкове.
 
@@ -1775,6 +1892,10 @@ Allowed roles: admin, manager.
 
 **Доступ:** `admin`, `manager`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateTeamDto](#schema-createteamdto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -1816,6 +1937,7 @@ Only explicitly writable DTO fields are accepted. Omit unchanged fields; null is
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateTeamDto](#schema-updateteamdto). Обов’язкове.
 
@@ -1887,6 +2009,7 @@ Closes team membership without deleting its history. leftAt must be on or after 
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [LeaveTeamDto](#schema-leaveteamdto). Обов’язкове.
 
@@ -1937,6 +2060,10 @@ Allowed roles: admin, manager, measurer, installer.
 
 **Доступ:** `admin`, `manager`, `measurer`, `installer`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateAppointmentDto](#schema-createappointmentdto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -1978,6 +2105,7 @@ Only explicitly writable DTO fields are accepted. Omit unchanged fields; null is
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateAppointmentDto](#schema-updateappointmentdto). Обов’язкове.
 
@@ -2002,6 +2130,7 @@ Closes an open work shift. endedAt must be on or after startedAt. An already clo
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [CloseWorkShiftDto](#schema-closeworkshiftdto). Обов’язкове.
 
@@ -2047,6 +2176,10 @@ Paginated response: items + meta. See query defaults and limits below. Unsupport
 Allowed roles: admin, manager.
 
 **Доступ:** `admin`, `manager`.
+
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [CreateWorkShiftDto](#schema-createworkshiftdto). Обов’язкове.
 
@@ -2112,6 +2245,10 @@ Allowed roles: admin, manager.
 
 **Доступ:** `admin`, `manager`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateWorkLogDto](#schema-createworklogdto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -2175,6 +2312,10 @@ Allowed roles: admin, manager, warehouse.
 
 **Доступ:** `admin`, `manager`, `warehouse`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateWarehouseDto](#schema-createwarehousedto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -2216,6 +2357,7 @@ Only explicitly writable DTO fields are accepted. Omit unchanged fields; null is
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateWarehouseDto](#schema-updatewarehousedto). Обов’язкове.
 
@@ -2240,6 +2382,7 @@ Posts a draft stock movement and updates balances atomically. Rejects insufficie
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **Тіло:** DTO не оголошений; для команд без параметрів можна надсилати `{}`. Не передавайте службові поля.
 
@@ -2264,6 +2407,7 @@ Creates and posts a compensating adjustment, then marks the original movement re
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **Тіло:** DTO не оголошений; для команд без параметрів можна надсилати `{}`. Не передавайте службові поля.
 
@@ -2314,6 +2458,10 @@ Allowed roles: admin, manager, warehouse.
 
 **Доступ:** `admin`, `manager`, `warehouse`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateStockMovementDto](#schema-createstockmovementdto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -2357,6 +2505,7 @@ PATCH restrictions: draft only. Posted documents require a compensating reverse,
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateStockMovementDto](#schema-updatestockmovementdto). Обов’язкове.
 
@@ -2451,6 +2600,10 @@ Allowed roles: admin, manager, warehouse.
 
 **Доступ:** `admin`, `manager`, `warehouse`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateWarehouseMaterialSettingDto](#schema-createwarehousematerialsettingdto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -2494,6 +2647,7 @@ PATCH restrictions: warehouseId and materialId are immutable. Change minimumQuan
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateWarehouseMaterialSettingDto](#schema-updatewarehousematerialsettingdto). Обов’язкове.
 
@@ -2518,6 +2672,7 @@ Completes a cutting/welding production job and records actualAreaM2. Warehouse c
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [CompleteProductionJobDto](#schema-completeproductionjobdto). Обов’язкове.
 
@@ -2540,6 +2695,7 @@ Allowed roles: admin, manager, warehouse.
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [ProductionStatusDto](#schema-productionstatusdto). Обов’язкове.
 
@@ -2588,6 +2744,10 @@ Allowed roles: admin, manager, warehouse.
 
 **Доступ:** `admin`, `manager`, `warehouse`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateProductionJobDto](#schema-createproductionjobdto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -2631,6 +2791,7 @@ PATCH restrictions: orderId, roomMeasurementId, materialId and plannedAreaM2 are
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateProductionJobDto](#schema-updateproductionjobdto). Обов’язкове.
 
@@ -2709,6 +2870,7 @@ Allowed roles: admin, manager.
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [PaymentStatusDto](#schema-paymentstatusdto). Обов’язкове.
 
@@ -2756,6 +2918,10 @@ Paginated response: items + meta. See query defaults and limits below. Unsupport
 Allowed roles: admin, manager.
 
 **Доступ:** `admin`, `manager`.
+
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [CreatePaymentDto](#schema-createpaymentdto). Обов’язкове.
 
@@ -2919,6 +3085,10 @@ Allowed roles: admin, manager.
 
 **Доступ:** `admin`, `manager`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateCeilingSolutionDto](#schema-createceilingsolutiondto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -2960,6 +3130,7 @@ Only explicitly writable DTO fields are accepted. Omit unchanged fields; null is
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateCeilingSolutionDto](#schema-updateceilingsolutiondto). Обов’язкове.
 
@@ -3005,6 +3176,10 @@ Allowed roles: admin, manager.
 
 **Доступ:** `admin`, `manager`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreatePortfolioProjectDto](#schema-createportfolioprojectdto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -3046,6 +3221,7 @@ Only explicitly writable DTO fields are accepted. Omit unchanged fields; null is
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdatePortfolioProjectDto](#schema-updateportfolioprojectdto). Обов’язкове.
 
@@ -3091,6 +3267,10 @@ Allowed roles: admin, manager.
 
 **Доступ:** `admin`, `manager`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateTestimonialDto](#schema-createtestimonialdto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -3132,6 +3312,7 @@ Only explicitly writable DTO fields are accepted. Omit unchanged fields; null is
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateTestimonialDto](#schema-updatetestimonialdto). Обов’язкове.
 
@@ -3177,6 +3358,10 @@ Allowed roles: admin, manager.
 
 **Доступ:** `admin`, `manager`.
 
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
+
 **JSON body:** [CreateFaqItemDto](#schema-createfaqitemdto). Обов’язкове.
 
 | HTTP | Відповідь | Значення |
@@ -3218,6 +3403,7 @@ Only explicitly writable DTO fields are accepted. Omit unchanged fields; null is
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [UpdateFaqItemDto](#schema-updatefaqitemdto). Обов’язкове.
 
@@ -3263,6 +3449,7 @@ Reads object metadata from S3 and verifies declared ContentLength and ContentTyp
 | Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
 |---|---|---|---|---|
 | `id` | path | так | string | — |
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **Тіло:** DTO не оголошений; для команд без параметрів можна надсилати `{}`. Не передавайте службові поля.
 
@@ -3332,6 +3519,10 @@ Paginated response: items + meta. See query defaults and limits below. Unsupport
 Allowed roles: admin, manager, warehouse, measurer, installer.
 
 **Доступ:** `admin`, `manager`, `warehouse`, `measurer`, `installer`.
+
+| Параметр | Де | Обов’язковий | Тип | Обмеження / пояснення |
+|---|---|---|---|---|
+| `X-CSRF-Protection` | header | ні | string | enum: `1`; Required for non-browser cookie mutations without Origin. Browsers normally supply an allowed Origin automatically. Not an authentication credential. |
 
 **JSON body:** [CreateMediaFileDto](#schema-createmediafiledto). Обов’язкове.
 
@@ -4074,7 +4265,15 @@ Paginated response: items + meta. See query defaults and limits below. Unsupport
 |---|---|---|---|
 | `accessToken` | string | так | — |
 | `tokenType` | string | так | enum: `Bearer` |
-| `expiresIn` | integer | так | example: `3600` |
+| `expiresIn` | integer | так | example: `900` |
+| `refreshExpiresIn` | integer | так | example: `2592000` |
+
+<a id="schema-logoutresponse"></a>
+### LogoutResponse
+
+| Поле | Тип | Обов’язкове | Обмеження / пояснення |
+|---|---|---|---|
+| `message` | string | так | example: `"Logged out"` |
 
 <a id="schema-lowstockresponse"></a>
 ### LowStockResponse

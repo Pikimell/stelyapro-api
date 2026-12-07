@@ -24,11 +24,12 @@ export class RequestLimitGuard implements CanActivate, OnApplicationBootstrap {
     const path = request.path.replace(/\/+/g, '/').replace(/\/$/, '').toLowerCase();
     const isLogin = path === '/api/v1/auth/login';
     const isPublic = path.startsWith('/api/v1/public/');
-    if (!isLogin && !isPublic) return true;
+    const isRefresh = path === '/api/v1/auth/refresh';
+    const isLogout = path === '/api/v1/auth/logout';
+    if (!isLogin && !isPublic && !isRefresh && !isLogout) return true;
+    const category = isLogin ? 'login' : isRefresh ? 'refresh' : isLogout ? 'logout' : 'public';
     const window = Math.floor(Date.now() / 60000);
-    const key = createHash('sha256')
-      .update(`${isLogin ? 'login' : 'public'}:${request.ip}:${window}`)
-      .digest('hex');
+    const key = createHash('sha256').update(`${category}:${request.ip}:${window}`).digest('hex');
     const collection = this.connection.db!.collection<{
       _id: string;
       count: number;
