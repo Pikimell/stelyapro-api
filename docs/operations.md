@@ -5,8 +5,7 @@
 ## 1. Передумови
 
 - Node.js 22 або новіший і npm; у Lambda налаштовано nodejs22.x.
-- MongoDB із replica set (локально або Atlas). Standalone MongoDB не підтримує потрібні багатодокументні транзакції.
-- Docker із Compose потрібен лише для наданого локального compose.yml. Якщо MongoDB уже доступна, Docker не потрібен.
+- Віддалена MongoDB із replica set або sharded cluster (наприклад MongoDB Atlas). Standalone MongoDB не підтримує потрібні багатодокументні транзакції. Docker та локальний MongoDB-сервер для запуску API не потрібні.
 - AWS credentials і доступ до Serverless Framework v4 потрібні тільки для пакування/розгортання відповідними CLI-командами.
 - S3 bucket і credentials/IAM з правами на нього потрібні лише для файлових операцій.
 
@@ -14,7 +13,7 @@
 
 ## 2. Змінні середовища
 
-Скопіюйте `.env.example` в `.env`. `dotenv/config` завантажує файл у локальному процесі; явно задані process environment values мають пріоритет.
+Якщо `.env` ще немає, скопіюйте `.env.example` в `.env`. Наявний файл із власними credentials не перезаписуйте. `dotenv/config` завантажує файл у локальному процесі; явно задані process environment values мають пріоритет.
 
 | Змінна | Обов’язкова | Значення / поведінка |
 |---|---|---|
@@ -38,25 +37,26 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"
 
 Збережіть результат у власному `.env`/secret store. Під час інтеграції HTTP-запитів не передавайте цей secret фронтенду: фронтенд отримує лише accessToken після login.
 
-## 3. Локальний запуск
+## 3. Запуск із віддаленою базою
 
 ```sh
 npm ci
-cp .env.example .env
-# Заповніть JWT_SECRET і, для першого запуску, bootstrap-пару.
-docker compose up -d --wait
-npm run start:dev
+# Якщо .env ще немає — скопіюйте .env.example у .env.
+# Заповніть MONGODB_URI та JWT_SECRET; bootstrap-пару — лише для першого адміністратора.
+npm start
 ```
 
-API запускається на host, а MongoDB — у контейнері. URI з `.env.example`:
+`npm start` виконує збірку та запускає HTTP-сервер. Mongoose читає MONGODB_URI з environment/`.env` і підключається безпосередньо до віддаленої бази. Docker, локальний mongod або fallback на localhost не запускаються. При недоступності бази застосунок не завершує успішний старт.
+
+Приклад URI для MongoDB Atlas:
 
 ```text
-mongodb://127.0.0.1:27017/stelyapro?replicaSet=rs0
+mongodb+srv://<db-user>:<db-password>@<cluster-host>/stelyapro?retryWrites=true&w=majority
 ```
 
-Compose запускає `mongod --replSet rs0`, а healthcheck ініціалізує single-node replica set із host `localhost:27017`. Це конфігурація для API на локальному host. Якщо пізніше перенесете сам API в контейнер, потрібно змінити URI та advertised replica-set host відповідно до мережі контейнерів.
+Підставте database user/password і hostname свого кластера; `stelyapro` — назва потрібної бази. Спеціальні символи в username/password мають бути URL-encoded. Можна використати й наданий провайдером `mongodb://` URI віддаленого replica set; не додавайте локальне `replicaSet=rs0`, якщо це не назва вашого віддаленого replica set.
 
-Порт 27017 прив’язаний до loopback. Дані зберігаються в named volume mongodb_data і переживають звичайний `docker compose down`. Для зупинки використовуйте `docker compose down`; видалення volume — окрема операція з втратою локальних даних.
+Дозвольте доступ до кластера з IP/мережі, де запускається API. Користувачу MongoDB потрібні права читання/запису, створення колекцій та індексів у потрібній базі. Під час запуску сервер ініціалізує індекси й, за заданої bootstrap-пари, може створити адміністратора саме в цій базі.
 
 Перевірка:
 
@@ -65,18 +65,19 @@ curl -i http://localhost:3000/
 curl -i http://localhost:3000/docs-json
 ```
 
-`GET /` повертає `{"status":"ok"}`. Це liveness: він не виконує новий ping бази на кожний запит і не є readiness-перевіркою після втрати MongoDB-з’єднання. Для звичайної роботи база має бути доступною.
+`localhost:3000` — адреса HTTP-сервера на вашому комп’ютері, а не адреса MongoDB. `GET /` повертає `{"status":"ok"}`. Це liveness: він не виконує новий ping бази на кожний запит і не є readiness-перевіркою після втрати MongoDB-з’єднання. Для звичайної роботи віддалена база має бути доступною.
 
 У браузері відкрийте `http://localhost:3000/docs`. Виконайте login і в Authorize вставте accessToken. Сценарій створення даних — [workflow.md](workflow.md).
 
-Збірка без watch:
+Для розробки з перезапуском після змін:
 
 ```sh
-npm run build
-npm start
+npm run start:dev
 ```
 
-Build очищає dist, потім компілює TypeScript через tsc; це виключає застарілі артефакти видалених файлів.
+Ця команда використовує той самий MONGODB_URI. Для розділення dev/prod даних задавайте відповідний URI самостійно. Явні environment variables мають пріоритет над `.env`.
+
+Окремий `npm run build` потрібен для перевірки/пакування, але не перед `npm start`. Build очищає dist, потім компілює TypeScript через tsc. Автоматичні тести та експорт документації використовують власну тимчасову MongoDB без Docker і не підключаються до робочого MONGODB_URI.
 
 ## 4. Інтеграція двох сайтів
 
@@ -106,7 +107,7 @@ CORS_ORIGINS містить origin обох фронтендів, наприкл
 | trigger | API Gateway HTTP API, wildcard event |
 | build | tsc перед package/deploy; esbuild вимкнено |
 
-Передайте MONGODB_URI та JWT_SECRET через environment CI/CLI або локальний `.env`. Дані локальної MongoDB не копіюються до AWS: Lambda повинна мати мережевий доступ до окремої бази/Atlas. URI `127.0.0.1` не вказує на вашу робочу машину з Lambda.
+Передайте MONGODB_URI та JWT_SECRET через environment CI/CLI або локальний `.env`. Lambda повинна мати мережевий доступ до віддаленої бази/Atlas. Локальний запуск і Lambda не перемикають бази автоматично — кожен використовує переданий йому MONGODB_URI.
 
 ```sh
 npm run package
@@ -166,7 +167,7 @@ Content-Type: application/json
 | MONGODB_URI is required | Відсутнє значення URI; для API воно обов’язкове |
 | JWT_SECRET must contain at least 32 characters | Заповнення environment та довжину secret |
 | Set a valid BOOTSTRAP... | Обидва параметри bootstrap мають бути задані разом; пароль від 12 символів |
-| MongoServerSelectionError / connection refused | Доступність MongoDB, URI, replicaSet name, мережу/доступ Atlas; локально `docker compose logs mongodb` |
+| MongoServerSelectionError / connection refused | Доступність віддаленого кластера, hostname/URI, credentials, replicaSet name та дозволений IP/мережевий доступ Atlas |
 | Transaction numbers are only allowed... | Підключення до standalone MongoDB замість replica set |
 | Index conflict / duplicate key при старті | Стан індексів та вже наявні дублікати; автоматичного виправлення даних немає |
 | 401 при правильному паролі | Нормалізований email, active-стан акаунта, дійсність JWT/issuer/audience; bootstrap не скидає пароль існуючого акаунта |

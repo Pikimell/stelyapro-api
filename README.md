@@ -15,18 +15,20 @@ Live Swagger: `/docs`; JSON: `/docs-json`. Документація доступ
 
 ## Запуск
 
-Потрібні Node.js 22+, npm і MongoDB replica set (або MongoDB Atlas).
+Потрібні Node.js 22+, npm і доступ до віддаленої MongoDB з підтримкою транзакцій (наприклад MongoDB Atlas).
 
 ```sh
 npm ci
-cp .env.example .env
-# Заповніть JWT_SECRET, BOOTSTRAP_ADMIN_EMAIL і BOOTSTRAP_ADMIN_PASSWORD.
+# Якщо .env ще немає — скопіюйте .env.example у .env.
+# Заповніть MONGODB_URI віддаленої бази та JWT_SECRET.
+# Для першого адміністратора задайте BOOTSTRAP_ADMIN_EMAIL і BOOTSTRAP_ADMIN_PASSWORD.
 # JWT_SECRET: щонайменше 32 випадкові символи; пароль адміністратора: від 12 символів.
-docker compose up -d --wait
-npm run start:dev
+npm start
 ```
 
-`compose.yml` запускає локальну MongoDB 8.0 з replica set `rs0`, потрібним для транзакцій. Порт прив’язаний до `127.0.0.1`. Docker-конфігурація призначена для локальної розробки.
+`npm start` сам збирає TypeScript і запускає сервер. Застосунок читає MONGODB_URI з `.env` та підключається безпосередньо до вказаної віддаленої бази. Docker і локальну MongoDB запускати не потрібно. `npm run start:dev` використовує ту саму базу з автоматичним перезапуском після змін коду.
+
+Приклад URI: `mongodb+srv://<db-user>:<db-password>@<cluster-host>/stelyapro?retryWrites=true&w=majority`. Підставте власні значення; наявний `.env` перезаписувати не потрібно.
 
 На першому запуску bootstrap створює адміністратора, якщо немає акаунта з указаним email. Існуючі акаунти та паролі не перезаписуються. Після створення приберіть bootstrap-пароль з оточення.
 

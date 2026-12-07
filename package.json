@@ -10,7 +10,7 @@
   "scripts": {
     "build": "npm run clean && tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit",
-    "start": "node dist/main.js",
+    "start": "npm run build && node dist/main.js",
     "start:dev": "node --watch -r ts-node/register src/main.ts",
     "package": "npm run build && serverless package",
     "deploy": "npm run build && serverless deploy",

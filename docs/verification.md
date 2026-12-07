@@ -30,7 +30,7 @@ npm run docs:export
 npm run package
 ```
 
-S3 upload/HeadObject/download не перевірялися проти реального AWS. Перевірено контрольовану відповідь 503 без конфігурації S3 та відсутність публічного доступу до неоприлюднених media. AWS IAM, bucket CORS, мережа MongoDB Atlas і deployment залишаються середовищними перевірками. Docker Compose конфігурацію не запускали: Docker у поточному середовищі відсутній; MongoDB-тести використовували mongodb-memory-server.
+S3 upload/HeadObject/download не перевірялися проти реального AWS. Перевірено контрольовану відповідь 503 без конфігурації S3 та відсутність публічного доступу до неоприлюднених media. AWS IAM, bucket CORS, мережа MongoDB Atlas і deployment залишаються середовищними перевірками. MongoDB-тести використовували mongodb-memory-server без Docker. Конфігурацію Compose прибрано; npm start використовує віддалений MONGODB_URI.
 
 Формула лінійної усадки — явне MVP-припущення; виробництво повинно підтвердити її перед використанням фактичного розкрою.
 
@@ -45,4 +45,8 @@ S3 upload/HeadObject/download не перевірялися проти реал�
 - Експорт документації перевірений за наявності локального .env: bootstrap для export-застосунку явно вимкнений, використовується тимчасова MongoDB.
 - Повторний `RUN_POSTMAN=1 npm test`: 22/22 тестів, Postman 8 запитів і 12/12 assertions. Додана перевірка upload DTO: 2 MB проходять валідацію до контрольованого S3 503, 0 байтів і понад 20 MiB відхиляються з 400. Фактичні S3 uploads при цьому не виконуються.
 
-`npm run docs:export` генерує OpenAPI та reference.md; `npm run docs:check` перевіряє актуальний snapshot і приклади. Написані від руки workflow.md/operations.md звірені з сервісами й конфігурацією, але не є окремо виконаним AWS/Docker deployment.
+`npm run docs:export` генерує OpenAPI та reference.md; `npm run docs:check` перевіряє актуальний snapshot і приклади. Написані від руки workflow.md/operations.md звірені з сервісами й конфігурацією, але не є окремо виконаним AWS deployment.
+
+## Запуск із віддаленою MongoDB
+
+`npm start` тепер виконує збірку перед запуском і використовує MONGODB_URI з environment/`.env`. Docker Compose вилучено, приклад environment описує віддалений кластер. Перевірено фактичний запуск команди й відповідь HTTP 200 у smoke-перевірці з явно переданим URI ізольованої тестової бази; Docker не використовувався. Підключення до робочої віддаленої бази та її credentials цією перевіркою не перевірялися, тестові записи в неї не створювалися. `docs:check` і перевірка форматування пройшли.

@@ -4,3 +4,4 @@
 (2026-12-07) - Деталізували довідник API, Swagger, приклади бізнес-сценаріїв, налаштування та діагностику (docs: expand API and operations documentation)
 (2026-12-07) - Ізолювали експорт OpenAPI та тести від bootstrap/S3-параметрів робочого .env (fix: isolate OpenAPI export bootstrap configuration)
 (2026-12-07) - Узгодили DTO-ліміт файлів із сервісом: від 1 байта до 20 MiB (fix: align upload validation with documented size limit)
+(2026-12-07) - Налаштували npm start зі збіркою та підключенням до віддаленої MongoDB, прибрали Docker-конфігурацію (fix: start API directly with remote MongoDB)
