@@ -59,6 +59,7 @@ GET /api/v1/public/faq?sortBy=sortOrder&sortOrder=asc
 npm run typecheck
 npm test
 npm run format:check
+npm run check:lambda-runtime # після build: імпорт handler без require(ESM)
 npm run docs:export # OpenAPI JSON + повний Markdown-довідник
 npm run docs:check  # посилання, схеми й HTTP-приклади
 ```

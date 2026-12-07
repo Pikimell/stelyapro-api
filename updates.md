@@ -6,3 +6,4 @@
 (2026-12-07) - Узгодили DTO-ліміт файлів із сервісом: від 1 байта до 20 MiB (fix: align upload validation with documented size limit)
 (2026-12-07) - Налаштували npm start зі збіркою та підключенням до віддаленої MongoDB, прибрали Docker-конфігурацію (fix: start API directly with remote MongoDB)
 (2026-12-07) - Прибрали локальний replicaSet=rs0 із віддаленого URI та перевірили підключення до MongoDB (fix: correct remote MongoDB replica set configuration)
+(2026-12-07) - Виправили запуск Lambda Node.js 22 із CommonJS-сумісним JWT та додали перевірку runtime перед деплоєм (fix: restore Lambda CommonJS JWT compatibility)

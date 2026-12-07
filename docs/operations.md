@@ -1,6 +1,6 @@
 # Запуск, конфігурація та експлуатація
 
-Цей документ описує поточні файли репозиторію. Фактичне AWS-розгортання й перевірка S3 ще не виконувалися; локальні перевірки наведені в [verification.md](verification.md).
+Цей документ описує поточні файли репозиторію. Код чинної Lambda та live Swagger перевірені після виправлення CommonJS/JWT-сумісності; реальні S3-операції ще не перевірялися. Межі локальних та AWS-перевірок наведені в [verification.md](verification.md).
 
 ## 1. Передумови
 
@@ -122,6 +122,10 @@ S3_BUCKET для IAM підставляється через `${env:S3_BUCKET, '
 
 У Lambda застосунок і MongoDB-з’єднання повторно використовуються між викликами в одному runtime. Кожен новий runtime ініціалізує власне з’єднання та індекси. Бізнес-транзакції мають бюджет 20 секунд і maxCommitTimeMS=5000; Lambda timeout — 29 секунд. Відповідь на timeout не доводить відсутність commit: перед повтором фінансових create-запитів перевіряйте стан.
 
+Збірка використовує CommonJS. Для JWT зафіксована сумісна major-версія `@nestjs/jwt` 11: версія 12 є ESM-only і спричиняла ERR_REQUIRE_ESM у Lambda Node.js 22 ще до старту NestJS. Lambda вимикає експериментальний require(ESM), навіть якщо новіший локальний Node дозволяє такий імпорт. Це описано в [документації AWS про experimental Node.js features](https://docs.aws.amazon.com/lambda/latest/dg/lambda-nodejs.html#nodejs-experimental-features).
+
+Перед package/deploy автоматично виконується `npm run check:lambda-runtime`: завантаження dist/lambda з прапорцем `--no-experimental-require-module`. Після зміни залежностей також перевіряйте весь набір тестів на Node.js 22 з цим прапорцем; звичайний локальний тест на Node.js 24 не доводить сумісності з Lambda.
+
 Swagger `/docs` і `/docs-json` залишаються відкритими також при NODE_ENV=production. Автоматичного перемикача для закриття документації немає.
 
 ## 6. S3 upload / confirm / download
@@ -178,6 +182,7 @@ Content-Type: application/json
 | S3 503 | S3_BUCKET, об’єкт після PUT, права HeadObject/GetObject і доступність сервісу |
 | S3 signature/CORS error у браузері | Збіг Content-Type, розміру, key, expiry і точного origin; не змінювати signed URL |
 | Lambda timeout / 5xx | Логи, доступ до MongoDB, час ініціалізації/індексів; після timeout спочатку перечитати стан бізнес-операції |
+| ERR_REQUIRE_ESM у CloudWatch, а всі маршрути повертають 500 | Перевірте CommonJS/ESM-сумісність production-залежностей. Зберіть package і виконайте check:lambda-runtime; для поточної архітектури використовується @nestjs/jwt 11, а не ESM-only 12 |
 
 Помилки HTTP мають `{statusCode,message}` без stack trace; непередбачені помилки логуються сервером. Не публікуйте environment, access tokens, signed URLs або raw credentials у логах клієнта/issue.
 
