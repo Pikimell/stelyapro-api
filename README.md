@@ -252,6 +252,25 @@ POST `/api/v1/auth/refresh` та POST `/api/v1/auth/logout` — також ма�
 - Для upload використовуйте видану S3 URL без Bearer JWT сервера: вона підписана окремо. Bearer потрібен для ERP-кроків отримання metadata/URL та confirm.
 - CORS_ORIGINS має включати origin обох фронтендів. Це налаштування браузерного доступу; реальні права даних перевіряють guards.
 
+### MVP адмін-панелі: що реалізувати в першу чергу
+
+Мінімальний набір, без якого панель не працює: увійти → знайти/створити клієнта → створити замовлення → внести кімнату й замір → скласти кошторис → прийняти оплату, а також призначити бригаду на виїзд у календарі. Воронка заявок, переходи етапів, склад, виробництво, контент сайту, файли й звіти — наступні ітерації.
+
+| # | Розділ | Ендпоінти | Навіщо в MVP |
+|---|---|---|---|
+| 1 | Вхід | `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `POST /api/v1/auth/logout` | Без входу панель недоступна; `me` дає роль поточного користувача |
+| 2 | Клієнти | `GET /api/v1/customers`, `GET /api/v1/customers/:id`, `POST /api/v1/customers`, `PATCH /api/v1/customers/:id` | Список із пошуком, картка, створення й редагування контакту |
+| 3 | Замовлення | `GET /api/v1/orders`, `GET /api/v1/orders/:id`, `POST /api/v1/orders`, `PATCH /api/v1/orders/:id` | Центральна сутність: клієнт, адреса, менеджер, примітки |
+| 4 | Кімнати | `GET /api/v1/orders/:orderId/rooms`, `POST /api/v1/orders/:orderId/rooms`, `PATCH /api/v1/rooms/:id` | Об’єкти розрахунку всередині замовлення |
+| 5 | Заміри | `GET /api/v1/rooms/:roomId/measurements`, `POST /api/v1/rooms/:roomId/measurements` | Площа й периметр, від яких рахується ціна |
+| 6 | Каталог (мінімум) | `GET /api/v1/catalog-items`, `POST /api/v1/catalog-items`, `PATCH /api/v1/catalog-items/:id` | Продажні позиції з ціною для кошторису; матеріали й роботи можна додати пізніше |
+| 7 | Кошторис | `GET /api/v1/orders/:orderId/estimates`, `POST /api/v1/orders/:orderId/estimates`, `GET /api/v1/estimates/:id`, `POST /api/v1/estimates/:id/items`, `PATCH /api/v1/estimates/:id/items/:itemId`, `DELETE /api/v1/estimates/:id/items/:itemId`, `POST /api/v1/estimates/:id/accept` | Сума для клієнта та погоджена версія, від якої рахується борг |
+| 8 | Оплати | `GET /api/v1/orders/:orderId/payments`, `POST /api/v1/payments`, `GET /api/v1/orders/:orderId/payment-balance` | Фіксація передоплати/оплати й залишок боргу |
+| 9 | Працівники й бригади | `GET /api/v1/employees`, `POST /api/v1/employees`, `PATCH /api/v1/employees/:id`, `GET /api/v1/teams`, `POST /api/v1/teams`, `PATCH /api/v1/teams/:id`, `GET /api/v1/teams/:teamId/members`, `POST /api/v1/teams/:teamId/members`, `POST /api/v1/team-members/:id/leave` | Хто їде на замір і монтаж: працівники, склад бригад, вихід зі складу бригади |
+| 10 | Календар виїздів | `GET /api/v1/appointments`, `GET /api/v1/appointments/:id`, `POST /api/v1/appointments`, `PATCH /api/v1/appointments/:id` | Заміри й монтажі на дату й час із бригадою/працівником; фільтр за періодом для календаря |
+
+Створення працівників (`POST/PATCH /api/v1/users`) у MVP можна замінити bootstrap-адміністратором і додати, коли в панелі з’явиться більше одного користувача.
+
 ## Авторизація: cookies, AccessToken, RefreshToken та сесії
 
 ERP підтримує дві форми передавання **того самого access JWT**: cookie `AccessToken` або заголовок `Authorization: Bearer <token>`. Login встановлює два HttpOnly cookies; refresh продовжує роботу користувача без повторного введення пароля; logout відкликає сесію в MongoDB й очищає cookies.
