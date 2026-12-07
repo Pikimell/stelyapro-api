@@ -8,7 +8,7 @@ class StatusResponse {
 
 @ApiTags('Status')
 @Controller()
-export class AppController {
+export class HealthController {
   @Get()
   @ApiOkResponse({ type: StatusResponse, description: 'API is running (not a database readiness check).' })
   getStatus(): StatusResponse {

@@ -19,6 +19,8 @@ build:
 package:
   patterns:
     - '!src/**'
+    - '!docs/**'
+    - '!stelyapro-database-rest-api.md'
     - '!dist/**/*.map'
     - '!tsconfig.json'
     - '!README.md'
