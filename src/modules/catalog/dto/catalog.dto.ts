@@ -52,14 +52,14 @@ export class CreateCatalogItemDto {
   @Field('money') salePrice!: string;
   @Field('enum', { values: ['area', 'perimeter', 'quantity', 'manual'] }) calculationBasis!: string;
   @Field('boolean', { optional: true }) isActive?: boolean;
-  @ApiProperty({ type: MaterialComponentDto, isArray: true, required: false })
+  @ApiProperty({ type: MaterialComponentDto, isArray: true, maxItems: 200, required: false })
   @ValidateIf((_object, value) => value !== undefined)
   @IsArray()
   @ArrayMaxSize(200)
   @ValidateNested({ each: true })
   @Type(() => MaterialComponentDto)
   materials?: MaterialComponentDto[];
-  @ApiProperty({ type: ServiceComponentDto, isArray: true, required: false })
+  @ApiProperty({ type: ServiceComponentDto, isArray: true, maxItems: 200, required: false })
   @ValidateIf((_object, value) => value !== undefined)
   @IsArray()
   @ArrayMaxSize(200)

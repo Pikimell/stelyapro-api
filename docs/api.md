@@ -2,11 +2,13 @@
 
 Базовий шлях `/api/v1`; JSON camelCase. Повний актуальний контракт доступний у `/docs`, `/docs-json` та збережений у [openapi.json](openapi.json).
 
+Практичний приклад інтеграції — [workflow.md](workflow.md), покрокове налаштування — [operations.md](operations.md), усі HTTP-операції та поля — [reference.md](reference.md). У цьому файлі зібрані спільні правила; умови конкретних бізнес-команд наведені також у наскрізному сценарії.
+
 ## Доступ
 
 `POST /auth/login` приймає `{ "email": "...", "password": "..." }` і повертає `{ "accessToken", "tokenType": "Bearer", "expiresIn": 3600 }`. Захищені запити потребують `Authorization: Bearer <token>`. `/auth/me` доступний усім активним ERP-ролям.
 
-Admin має доступ до всього. Manager — до бізнес-ресурсів, але не керування users. Warehouse додатково має доступ до materials, inventory, production, low-stock. Measurer — до measurements і scheduling. Installer — до scheduling. Media доступні всім активним ERP-ролям. Ці дозволи на рівні ресурсу; обмеження «лише власні виїзди» не вводилося.
+Admin має доступ до всього. Manager — до бізнес-ресурсів, але не керування users. Warehouse має доступ до materials, inventory, production і low-stock; ця роль не успадковує всі дозволи manager. Measurer — до measurements і scheduling. Installer — до scheduling. Media доступні всім активним ERP-ролям. Ці дозволи на рівні ресурсу; обмеження «лише власні виїзди» не вводилося.
 
 Публічні: `GET /`, `/public/solutions`, `/public/portfolio`, `/public/testimonials`, `/public/faq`, `/public/media/:id/download`, `POST /public/calculations`, `/public/leads`, а також login. Swagger відкритий.
 
@@ -143,3 +145,35 @@ Measurement create: measuredAt, measuredBy?, shapeType, geometry.vertices (x/y �
 5. Public URL видається лише для media опублікованого portfolio через `/public/media/:id/download`.
 
 S3_BUCKET має вказувати на існуючий bucket; доступ та мережеві CORS потрібно налаштувати в AWS. Сервер не створює bucket і не перевіряє вміст на шкідливий код. Підтримуються JPEG/PNG/WebP/PDF до 20 MiB.
+
+
+## Приклади помилок та поведінка клієнта
+
+Невідоме поле сортування:
+
+```http
+GET /api/v1/customers?sortBy=passwordHash
+Authorization: Bearer <token>
+```
+
+```json
+{"statusCode":400,"message":"sortBy must be one of: createdAt, updatedAt, name, phone"}
+```
+
+Для DTO-валідації message — масив, наприклад:
+
+```json
+{"statusCode":400,"message":["limit must not be greater than 100"]}
+```
+
+Конфлікт унікального коду/артикула/email:
+
+```json
+{"statusCode":409,"message":"A resource with these unique fields already exists"}
+```
+
+Повідомлення призначені для пояснення; не використовуйте англійський текст як стабільний машинний error code. Стабільного окремого коду доменної помилки поки немає. Редагування accepted estimate повертає 400, а update posted stock movement — 409: орієнтуйтеся на контракт конкретної операції, а не на правило «будь-яка заборонена зміна = 409».
+
+Для numeric/decimal payload не робіть автоматичного перетворення JSON number ↔ string. `"amount":"100.00"` валідний, `"amount":100` — ні. Відповідь Decimal128 може мати іншу кількість завершальних нулів (`"7"`, `"7.0000"`): порівнюйте як decimal-значення й форматуйте для UI окремо.
+
+Query-фільтри по датах, довільна багатопольова сортировка, cursor pagination, пошук за довільним полем і фільтр isPublished на ERP-контенті зараз не надаються. Дозволені query-параметри перелічені для кожного ресурсу. POST/PUT семантика не взаємозамінна: PUT routes у цьому API відсутні.

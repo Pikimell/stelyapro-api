@@ -12,7 +12,7 @@ test('StelyaPro REST API integration', { timeout: 300000 }, async (t) => {
   process.env.JWT_SECRET = 'integration-test-only-secret-at-least-32-characters';
   process.env.BOOTSTRAP_ADMIN_EMAIL = 'admin@example.test';
   process.env.BOOTSTRAP_ADMIN_PASSWORD = 'integration-password-123';
-  delete process.env.S3_BUCKET;
+  process.env.S3_BUCKET = '';
   const { createApp } = require('../../dist/app');
   const { getConnectionToken } = require('@nestjs/mongoose');
   let app;
@@ -678,6 +678,33 @@ test('StelyaPro REST API integration', { timeout: 300000 }, async (t) => {
         503,
       );
     });
+    await t.test(
+      'file size contract accepts more than 1 MB and caps uploads at 20 MiB',
+      async () => {
+        await request(
+          'POST',
+          api + '/media',
+          { mimeType: 'image/jpeg', sizeBytes: 2000000, originalName: 'large.jpg' },
+          503,
+        );
+        await request(
+          'POST',
+          api + '/media',
+          {
+            mimeType: 'image/jpeg',
+            sizeBytes: 20 * 1024 * 1024 + 1,
+            originalName: 'too-large.jpg',
+          },
+          400,
+        );
+        await request(
+          'POST',
+          api + '/media',
+          { mimeType: 'image/jpeg', sizeBytes: 0, originalName: 'empty.jpg' },
+          400,
+        );
+      },
+    );
     await t.test('role boundaries and immediate account deactivation', async () => {
       const user = await request(
         'POST',
@@ -767,6 +794,53 @@ test('StelyaPro REST API integration', { timeout: 300000 }, async (t) => {
       for (const field of ['page', 'limit', 'sortBy', 'sortOrder'])
         assert.ok(parameters.includes(field));
       assert.ok(Object.keys(document.paths).length > 70);
+      assert.equal(document.paths[api + '/auth/login'].post['x-public'], true);
+      assert.deepEqual(document.paths[api + '/users'].get['x-roles'], ['admin']);
+      assert.deepEqual(document.paths[api + '/materials'].get['x-roles'], [
+        'admin',
+        'manager',
+        'warehouse',
+      ]);
+      for (const [path, item] of Object.entries(document.paths)) {
+        for (const [method, operation] of Object.entries(item)) {
+          if (!['get', 'post', 'patch', 'delete'].includes(method)) continue;
+          assert.equal(
+            typeof operation['x-public'],
+            'boolean',
+            `${method} ${path}: access metadata`,
+          );
+          for (const [status, response] of Object.entries(operation.responses)) {
+            if (status.startsWith('2'))
+              assert.ok(
+                response.content?.['application/json']?.schema,
+                `${method} ${path}: response schema`,
+              );
+          }
+        }
+      }
+      const amount = document.components.schemas.CreatePaymentDto.properties.amount;
+      assert.ok(new RegExp(amount.pattern).test('1250.50'));
+      assert.ok(!new RegExp(amount.pattern).test('1250.500'));
+      assert.equal(document.components.schemas.CreatePaymentDto.additionalProperties, false);
+      assert.equal(document.components.schemas.CreateUserDto.properties.password.minLength, 12);
+      const listParameters = document.paths[api + '/customers'].get.parameters;
+      assert.equal(
+        listParameters.find((parameter) => parameter.name === 'page').schema.type,
+        'integer',
+      );
+      assert.equal(
+        listParameters.find((parameter) => parameter.name === 'limit').schema.type,
+        'integer',
+      );
+      assert.equal(
+        listParameters.find((parameter) => parameter.name === 'sortBy').schema.type,
+        'string',
+      );
+      assert.ok(document.paths[api + '/auth/login'].post.responses['401']);
+      assert.equal(
+        document.components.schemas.CreateMediaFileDto.properties.sizeBytes.maximum,
+        20 * 1024 * 1024,
+      );
     });
     await t.test(
       'every top-level list implements the pagination and sorting contract',

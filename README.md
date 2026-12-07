@@ -2,6 +2,17 @@
 
 NestJS 11 REST API на TypeScript/Express для клієнтського сайту та ERP. MongoDB/Mongoose, Swagger, JWT, AWS Lambda й опційне файлове сховище S3.
 
+## Документація
+
+- [Наскрізний сценарій](docs/workflow.md) — запити й відповіді від заявки до завершеного замовлення, правила станів та фінансові приклади.
+- [Правила REST API](docs/api.md) — пагінація, сортування, фільтри, команди та формати даних.
+- [Повний довідник](docs/reference.md) — кожна операція, доступ, параметри, DTO, успішні відповіді та помилки.
+- [Запуск та експлуатація](docs/operations.md) — усі environment variables, MongoDB, AWS/Lambda/S3, CORS, діагностика.
+- [Архітектура](docs/architecture.md) та [карта модулів](docs/module-map.md).
+- [Результати перевірок](docs/verification.md) та [OpenAPI JSON](docs/openapi.json).
+
+Live Swagger: `/docs`; JSON: `/docs-json`. Документація доступна без JWT, у тому числі в production.
+
 ## Запуск
 
 Потрібні Node.js 22+, npm і MongoDB replica set (або MongoDB Atlas).
@@ -46,7 +57,8 @@ GET /api/v1/public/faq?sortBy=sortOrder&sortOrder=asc
 npm run typecheck
 npm test
 npm run format:check
-npm run docs:export
+npm run docs:export # OpenAPI JSON + повний Markdown-довідник
+npm run docs:check  # посилання, схеми й HTTP-приклади
 ```
 
 `npm test` сам запускає тимчасову MongoDB replica set. Перший запуск завантажує MongoDB 8.0.16 через `mongodb-memory-server`; локальні або production-дані не використовуються.

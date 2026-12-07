@@ -9,7 +9,7 @@ export class CalculationItemDto {
   @Field('decimal', { optional: true }) quantity?: string;
 }
 export class CalculateDto {
-  @ApiProperty({ type: [CalculationItemDto] })
+  @ApiProperty({ type: [CalculationItemDto], minItems: 1, maxItems: 100 })
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(100)

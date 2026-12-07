@@ -24,7 +24,7 @@ export class CreateStockMovementDto {
   @Field('id', { optional: true }) orderId?: string;
   @Field('id', { optional: true }) teamId?: string;
   @Field('string', { optional: true }) notes?: string;
-  @ApiProperty({ type: StockItemDto, isArray: true, required: true })
+  @ApiProperty({ type: StockItemDto, minItems: 1, isArray: true, maxItems: 200, required: true })
   @IsArray()
   @ArrayMaxSize(200)
   @ArrayMinSize(1)

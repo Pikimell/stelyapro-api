@@ -23,7 +23,7 @@ export class CreateCeilingSolutionDto {
   @Field('string') category!: string;
   @Field('money') startingPrice!: string;
   @Field('enum', { values: ['m2', 'm', 'pcs'] }) priceUnit!: string;
-  @ApiProperty({ type: String, isArray: true, required: false })
+  @ApiProperty({ type: String, isArray: true, maxItems: 200, required: false })
   @ValidateIf((_object, value) => value !== undefined)
   @IsArray()
   @ArrayMaxSize(200)
@@ -46,7 +46,7 @@ export class CreatePortfolioProjectDto {
   @Field('string') installationDuration!: string;
   @Field('string') description!: string;
   @Field('boolean', { optional: true }) isPublished?: boolean;
-  @ApiProperty({ type: PortfolioMediaDto, isArray: true, required: false })
+  @ApiProperty({ type: PortfolioMediaDto, isArray: true, maxItems: 200, required: false })
   @ValidateIf((_object, value) => value !== undefined)
   @IsArray()
   @ArrayMaxSize(200)

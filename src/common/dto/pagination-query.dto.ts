@@ -13,14 +13,14 @@ import {
 } from 'class-validator';
 
 export class PaginationQueryDto {
-  @ApiPropertyOptional({ default: 1, minimum: 1, maximum: 10000 })
+  @ApiPropertyOptional({ type: 'integer', default: 1, minimum: 1, maximum: 10000 })
   @Type(() => Number)
   @IsInt()
   @Min(1)
   @Max(10000)
   page = 1;
 
-  @ApiPropertyOptional({ default: 20, minimum: 1, maximum: 100 })
+  @ApiPropertyOptional({ type: 'integer', default: 20, minimum: 1, maximum: 100 })
   @Type(() => Number)
   @IsInt()
   @Min(1)
@@ -28,6 +28,8 @@ export class PaginationQueryDto {
   limit = 20;
 
   @ApiPropertyOptional({
+    type: String,
+    maxLength: 64,
     default: 'createdAt',
     description: 'Allowed fields are listed in each resource GET operation.',
   })
@@ -40,6 +42,7 @@ export class PaginationQueryDto {
   sortOrder: 'asc' | 'desc' = 'desc';
 
   @ApiPropertyOptional({
+    maxLength: 100,
     description: 'Literal case-insensitive text search on the resource search fields.',
   })
   @IsOptional()

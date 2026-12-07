@@ -15,10 +15,12 @@
     "package": "npm run build && serverless package",
     "deploy": "npm run build && serverless deploy",
     "test": "npm run build && node --test test/e2e/*.test.cjs",
-    "docs:export": "npm run build && node scripts/export-openapi.cjs",
+    "docs:export": "npm run build && node scripts/export-openapi.cjs && npm run docs:reference",
     "format": "prettier --write \"src/**/*.ts\" \"scripts/*.cjs\" \"test/**/*.cjs\"",
     "format:check": "prettier --check \"src/**/*.ts\" \"scripts/*.cjs\" \"test/**/*.cjs\"",
-    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\""
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
+    "docs:reference": "node scripts/generate-api-reference.cjs",
+    "docs:check": "npm run build && node scripts/check-docs.cjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1185.0",

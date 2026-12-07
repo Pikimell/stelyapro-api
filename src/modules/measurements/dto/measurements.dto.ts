@@ -12,11 +12,19 @@ import {
 } from 'class-validator';
 import { Field } from '../../../common/validation/fields';
 export class PointDto {
-  @ApiProperty({ description: 'Millimetres' }) @IsInt() @Min(-1000000) @Max(1000000) x!: number;
-  @ApiProperty({ description: 'Millimetres' }) @IsInt() @Min(-1000000) @Max(1000000) y!: number;
+  @ApiProperty({ type: 'integer', minimum: -1000000, maximum: 1000000, description: 'Millimetres' })
+  @IsInt()
+  @Min(-1000000)
+  @Max(1000000)
+  x!: number;
+  @ApiProperty({ type: 'integer', minimum: -1000000, maximum: 1000000, description: 'Millimetres' })
+  @IsInt()
+  @Min(-1000000)
+  @Max(1000000)
+  y!: number;
 }
 export class GeometryDto {
-  @ApiProperty({ type: [PointDto] })
+  @ApiProperty({ type: [PointDto], minItems: 3, maxItems: 100 })
   @IsArray()
   @ArrayMinSize(3)
   @ArrayMaxSize(100)
