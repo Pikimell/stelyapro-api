@@ -1,7 +1,5 @@
 # scheduling
 
-Measurement and installation visits.
+Реалізовані ресурси: `appointments`.
 
-Заплановано: appointments by order, team or employee; schedule and visit statuses.
-
-Модуль підключений, але порожній. Решта TypeScript-файлів — позначені заготовки, без реалізації та HTTP-маршрутів.
+DTO, перевірки, Mongoose-моделі та HTTP-маршрути підключені у модулі. Доступ, команди, сортування й обмеження описані в [API](../../../docs/api.md) та [архітектурі](../../../docs/architecture.md).

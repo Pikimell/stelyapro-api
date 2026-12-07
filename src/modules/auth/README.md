@@ -1,7 +1,3 @@
 # auth
 
-ERP authentication, roles and access policies.
-
-Заплановано: login; current user; ERP route protection.
-
-Модуль підключений, але порожній. Решта TypeScript-файлів — позначені заготовки, без реалізації та HTTP-маршрутів.
+JWT login/me, глобальна автентифікація, ролі та спільні MongoDB rate limits. Паролі — salted scrypt. Публічної реєстрації немає. Деталі: [API](../../../docs/api.md).

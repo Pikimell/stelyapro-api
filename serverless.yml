@@ -10,7 +10,20 @@ provider:
   timeout: 29
   environment:
     NODE_ENV: production
-    MONGODB_URI: ${env:MONGODB_URI, ''}
+    MONGODB_URI: ${env:MONGODB_URI}
+    JWT_SECRET: ${env:JWT_SECRET}
+    CORS_ORIGINS: ${env:CORS_ORIGINS, ''}
+    S3_BUCKET: ${env:S3_BUCKET, ''}
+    BOOTSTRAP_ADMIN_EMAIL: ${env:BOOTSTRAP_ADMIN_EMAIL, ''}
+    BOOTSTRAP_ADMIN_PASSWORD: ${env:BOOTSTRAP_ADMIN_PASSWORD, ''}
+  iam:
+    role:
+      statements:
+        - Effect: Allow
+          Action:
+            - s3:PutObject
+            - s3:GetObject
+          Resource: arn:aws:s3:::${env:S3_BUCKET, 'stelyapro-unconfigured'}/uploads/*
 
 # Compile with tsc first to preserve NestJS decorator metadata.
 build:
@@ -19,6 +32,10 @@ build:
 package:
   patterns:
     - '!src/**'
+    - '!test/**'
+    - '!scripts/**'
+    - '!postman/**'
+    - '!.postman/**'
     - '!docs/**'
     - '!stelyapro-database-rest-api.md'
     - '!dist/**/*.map'

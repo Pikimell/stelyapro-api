@@ -1,3 +1,21 @@
-// Planned: Mongoose order-stage-history schema; fields and indexes follow docs/architecture.md and the source specification.
-// Scaffold only; not implemented or registered as a provider/route/schema.
-export {};
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { Schema as MongoSchema, Types } from 'mongoose';
+
+@Schema({ timestamps: true, strict: 'throw', collection: 'order_stage_histories' })
+export class OrderStageHistory {
+  @Prop({ type: MongoSchema.Types.ObjectId, ref: 'Order', required: true, index: true })
+  orderId!: Types.ObjectId;
+  @Prop({ type: String, required: true })
+  fromStage!: string;
+  @Prop({ type: String, required: true })
+  toStage!: string;
+  @Prop({ type: MongoSchema.Types.ObjectId, ref: 'User', required: true, index: true })
+  changedBy!: Types.ObjectId;
+  @Prop({ type: String })
+  reason?: string;
+  createdAt!: Date;
+  updatedAt!: Date;
+}
+export const OrderStageHistorySchema = SchemaFactory.createForClass(OrderStageHistory);
+OrderStageHistorySchema.index({ orderId: 1, createdAt: -1 });
+OrderStageHistorySchema.index({ createdAt: -1, _id: -1 });

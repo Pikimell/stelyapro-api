@@ -1,7 +1,5 @@
 # production
 
-Production jobs tied to exact measurement versions.
+Реалізовані ресурси: `production-jobs`.
 
-Заплановано: queue/cutting/welding/ready/cancelled; complete job and record actual consumption.
-
-Модуль підключений, але порожній. Решта TypeScript-файлів — позначені заготовки, без реалізації та HTTP-маршрутів.
+DTO, перевірки, Mongoose-моделі та HTTP-маршрути підключені у модулі. Доступ, команди, сортування й обмеження описані в [API](../../../docs/api.md) та [архітектурі](../../../docs/architecture.md).

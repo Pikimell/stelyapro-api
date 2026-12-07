@@ -1,41 +1,77 @@
 # StelyaPro API
 
-Мінімальний REST API: NestJS 11, TypeScript, Express, Swagger, MongoDB/Mongoose та AWS Lambda.
+NestJS 11 REST API на TypeScript/Express для клієнтського сайту та ERP. MongoDB/Mongoose, Swagger, JWT, AWS Lambda й опційне файлове сховище S3.
 
-## Локальний запуск
+## Запуск
 
-Потрібні Node.js 22+ та npm.
+Потрібні Node.js 22+, npm і MongoDB replica set (або MongoDB Atlas).
 
 ```sh
 npm ci
 cp .env.example .env
+# Заповніть JWT_SECRET, BOOTSTRAP_ADMIN_EMAIL і BOOTSTRAP_ADMIN_PASSWORD.
+# JWT_SECRET: щонайменше 32 випадкові символи; пароль адміністратора: від 12 символів.
+docker compose up -d --wait
 npm run start:dev
 ```
 
-- `GET http://localhost:3000/` — `{ "status": "ok" }` (перевірка запуску API, не готовності MongoDB).
-- `http://localhost:3000/docs` — Swagger UI.
-- `http://localhost:3000/docs-json` — OpenAPI JSON.
+`compose.yml` запускає локальну MongoDB 8.0 з replica set `rs0`, потрібним для транзакцій. Порт прив’язаний до `127.0.0.1`. Docker-конфігурація призначена для локальної розробки.
 
-`PORT` за замовчуванням — `3000`. Задайте `MONGODB_URI` у `.env`, щоб підключити MongoDB. Без URI сервер працює без бази. Якщо URI заданий, доступна база потрібна для запуску. Моделей і бізнес-ендпоінтів поки немає.
+На першому запуску bootstrap створює адміністратора, якщо немає акаунта з указаним email. Існуючі акаунти та паролі не перезаписуються. Після створення приберіть bootstrap-пароль з оточення.
 
-Глобальний `ValidationPipe` налаштований із `class-validator` та `class-transformer`: майбутні DTO мають бути класами з декораторами валідації; невідомі поля відхиляються. Celebrate не потрібен. Swagger-декоратори додавайте до нових ендпоінтів і DTO.
+На відміну від початкового каркаса, реалізований бізнес-API потребує **MONGODB_URI та JWT_SECRET**. Без доступної бази застосунок не запускається.
 
-## Збірка та AWS Lambda
+- `GET /` — liveness.
+- `/docs` — Swagger UI з Bearer authorization.
+- `/docs-json` — актуальна OpenAPI-специфікація.
+- `/api/v1/auth/login` — отримання JWT.
+- `/api/v1/auth/me` — поточний користувач.
+
+Основні контракти та приклади: [docs/api.md](docs/api.md). Повний знімок API: [docs/openapi.json](docs/openapi.json).
+
+## Пагінація та сортування
+
+```http
+GET /api/v1/customers?page=1&limit=20&sortBy=name&sortOrder=asc&search=Олена
+GET /api/v1/orders?stage=measured&sortBy=createdAt&sortOrder=desc
+GET /api/v1/appointments?teamId=<id>&sortBy=startsAt&sortOrder=asc
+GET /api/v1/public/faq?sortBy=sortOrder&sortOrder=asc
+```
+
+Усі списки, включно з вкладеними ресурсами та звітами, повертають `{ items, meta }`. `page`: 1–10000; `limit`: 1–100; типово 1 і 20. Сортування лише за дозволеними полями; додатковий `id` забезпечує стабільний порядок однакових значень. Невідомі query-параметри, поля сортування та некоректні значення повертають 400.
+
+## Перевірки
 
 ```sh
 npm run typecheck
-npm run build
-npm start
+npm test
+npm run format:check
+npm run docs:export
+```
+
+`npm test` сам запускає тимчасову MongoDB replica set. Перший запуск завантажує MongoDB 8.0.16 через `mongodb-memory-server`; локальні або production-дані не використовуються.
+
+За наявності Postman CLI можна також запустити збережену колекцію на тимчасовому сервері:
+
+```sh
+RUN_POSTMAN=1 npm test
+```
+
+Колекція: `postman/collections/smoke.postman_collection.json`. Хмарна публікація результатів вимкнена; cloud workspace не створюється.
+
+## AWS Lambda
+
+```sh
 npm run package
 npm run deploy -- --stage dev
 ```
 
-Для package/deploy потрібна автентифікація Serverless Framework v4 (акаунт або ключ); для розгортання — налаштовані AWS credentials. Деплой створює Lambda та API Gateway HTTP API у `eu-central-1`. Регіон і параметри змінюються у `serverless.yml`. Команди package/deploy спочатку компілюють TypeScript через `tsc`, зберігаючи metadata декораторів NestJS; bundling вимкнено.
+`serverless.yml` створює Lambda та API Gateway HTTP API у `eu-central-1`. `MONGODB_URI` й `JWT_SECRET` передаються через оточення Serverless/локальний `.env`. Для деплою потрібні AWS credentials і налаштована автентифікація Serverless Framework v4. Код компілюється через `tsc`, щоб зберегти metadata декораторів NestJS; bundling вимкнено.
 
-Для Lambda `MONGODB_URI` береться з оточення запуску Serverless (або локального `.env`). Не комітьте `.env` чи `.serverless`: пакет і згенерована конфігурація можуть містити секрети. Сам `.env` не входить у Lambda ZIP. Для MongoDB Atlas забезпечте мережевий доступ із Lambda.
+Для файлів задайте `S3_BUCKET` існуючого bucket. IAM у конфігурації дозволяє GetObject/PutObject лише в `uploads/*` цього bucket. Bucket і його CORS не створюються автоматично. Без S3 решта API працює, а файлові операції повертають 503. Пряме завантаження з браузера потребує дозволених origin, PUT і заголовків Content-Type у CORS bucket.
 
-`src/main.ts` запускає HTTP-сервер локально, `src/lambda.ts` адаптує той самий застосунок до Lambda та повторно використовує його між викликами. Swagger UI використовує локальні статичні ресурси встановленого пакета. Автентифікація та бізнес-логіка ще не додані; `/docs` публічний.
+Не комітьте `.env` чи `.serverless`: згенерована конфігурація містить значення environment, включно із секретами. Забезпечте мережевий доступ Lambda до MongoDB. Вибрані `CORS_ORIGINS` повинні включати адреси обох сайтів.
 
 ## Архітектура
 
-Feature-based модульний моноліт NestJS: [детальний опис](docs/architecture.md), [карта функціональності та моделей](docs/module-map.md). Бізнес-модулі в `src/modules` підключені як порожні NestJS-модулі; файли-заготовки позначені коментарями та ще не створюють маршрутів, схем або провайдерів. Вихідний опис вимог: [моделі та REST API](stelyapro-database-rest-api.md).
+[Межі модулів і бізнес-правила](docs/architecture.md), [покриття функціональності](docs/module-map.md). Це один feature-based NestJS-застосунок. `src/main.ts` запускає локальний HTTP-сервер; `src/lambda.ts` повторно використовує застосунок між викликами Lambda.

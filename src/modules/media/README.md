@@ -1,7 +1,5 @@
 # media
 
-File metadata and storage access.
+Реалізовані ресурси: `media`.
 
-Заплановано: upload/download contracts; S3 metadata; authorization and attachment lifecycle.
-
-Модуль підключений, але порожній. Решта TypeScript-файлів — позначені заготовки, без реалізації та HTTP-маршрутів.
+DTO, перевірки, Mongoose-моделі та HTTP-маршрути підключені у модулі. Доступ, команди, сортування й обмеження описані в [API](../../../docs/api.md) та [архітектурі](../../../docs/architecture.md).

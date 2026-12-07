@@ -1,3 +1,20 @@
-// Planned: Request/response DTO classes with validation and Swagger decorators: appointments by order, team or employee; schedule and visit statuses. Split by operation on implementation.
-// Scaffold only; not implemented or registered as a provider/route/schema.
-export {};
+import { PartialType } from '@nestjs/swagger';
+import { Field } from '../../../common/validation/fields';
+
+export class CreateAppointmentDto {
+  @Field('id') orderId!: string;
+  @Field('enum', { values: ['measurement', 'installation', 'service'] }) type!: string;
+  @Field('date') startsAt!: string;
+  @Field('date') endsAt!: string;
+  @Field('enum', {
+    optional: true,
+    values: ['planned', 'en_route', 'in_progress', 'completed', 'cancelled'],
+  })
+  status?: string;
+  @Field('id', { optional: true }) teamId?: string;
+  @Field('id', { optional: true }) employeeId?: string;
+  @Field('string', { optional: true }) notes?: string;
+}
+export class UpdateAppointmentDto extends PartialType(CreateAppointmentDto, {
+  skipNullProperties: false,
+}) {}

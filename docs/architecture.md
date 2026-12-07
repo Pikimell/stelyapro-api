@@ -1,159 +1,93 @@
 # Архітектура StelyaPro API
 
-## Рішення
-
-Модульний моноліт, організований за функціональністю (feature-based). Один NestJS-застосунок, одна MongoDB, два HTTP-споживачі: клієнтський сайт і ERP. Локальний Express та AWS Lambda використовують один `createApp()`.
-
-Основа вимог — [опис моделей та API](../stelyapro-database-rest-api.md). Повне зіставлення моделей із модулями — [module-map.md](module-map.md). Опис є концептуальним: його SQL-типи не копіюємо буквально в Mongoose.
-
-NestJS інкапсулює провайдери в модулях і відкриває залежності через `exports`/`imports`: https://docs.nestjs.com/modules. Інтеграція Mongoose: https://docs.nestjs.com/techniques/mongodb.
-
 ## Структура
+
+Feature-based модульний моноліт: один NestJS-застосунок і одна MongoDB для сайту та ERP. Файли згруповані за функціональністю, а не за глобальними шарами controllers/services/schemas.
 
 ```text
 src/
-  main.ts                        # локальний HTTP bootstrap
-  lambda.ts                      # Lambda adapter і кеш застосунку
-  app.ts                         # спільне створення застосунку
-  app.module.ts                  # composition root, підключення модулів
-  config/
-    swagger.config.ts            # активний Swagger setup
-    validation.config.ts         # активний ValidationPipe
+  main.ts, lambda.ts, app.ts, app.module.ts
+  config/                    # спільна валідація та Swagger
   common/
-    decorators/                  # current user, roles (заготовки)
-    guards/                      # authentication, authorization (заготовки)
-    filters/                     # майбутній HTTP error contract
-    dto/                         # майбутня спільна пагінація
-    types/                       # майбутній контракт грошей
+    decorators/              # public, roles, current user, list response
+    dto/                     # пагінація, метадані сторінки
+    guards/                  # JWT, ролі, Mongo-backed rate limits
+    filters/                 # безпечний формат помилок
+    interceptors/            # transport serialization, приховування секретів
+    persistence/             # механіка запитів, whitelist sort/filter
+    security/                # scrypt password hashes
+    types/                   # Decimal.js та BSON Decimal128
+    validation/              # спільні DTO field-декоратори
   infrastructure/
-    database/
-      database.module.ts         # активне опційне підключення MongoDB
-      transaction.service.ts     # майбутня робота з ClientSession
-    storage/
-      storage.service.ts         # майбутній адаптер S3
+    database/                # підключення, індекси, references, transactions
+    storage/                 # S3 presigned URLs та перевірка об’єктів
   modules/
-    health/                      # реалізований GET /
-    auth/                        # ідентифікація та доступ до ERP
-    users/                       # ERP-акаунти
-    customers/                   # клієнти
-    leads/                       # заявки та конвертація
-    orders/                      # замовлення, кімнати, історія, вкладення
-    measurements/                # версії замірів і креслень
-    catalog/                     # матеріали, роботи, продажні композиції
-    estimates/                   # версії кошторисів і знімки рядків
-    employees/                   # працівники, бригади, історія членства
-    scheduling/                  # календар виїздів
-    workforce/                   # зміни й фактичний виробіток
-    inventory/                   # склади, рухи, залишки, пороги
-    production/                  # виробничі завдання
-    payments/                    # платежі, повернення, борг
-    content/                     # контент сайту
-    media/                       # метадані файлів та доступ до сховища
-    calculations/                # попередній серверний розрахунок
-    reporting/                   # похідні показники ERP
+    <feature>/
+      <feature>.module.ts
+      <feature>.controller.ts
+      <feature>.service.ts
+      <feature>.repository.ts
+      dto/                   # create/update, query, response DTO
+      schemas/               # Mongoose-моделі
+      workflows/             # багатокрокові команди, де потрібні
 ```
 
-Усередині функціонального модуля:
+Усі попередні TypeScript-заготовки реалізовані й підключені до модулів. `health` залишається окремим статусним модулем. Додаткових CQRS, event bus або мікросервісів немає.
 
-```text
-orders/
-  orders.module.ts
-  orders.controller.ts
-  orders.service.ts
-  orders.repository.ts
-  dto/orders.dto.ts
-  schemas/order.schema.ts
-  schemas/room.schema.ts
-  schemas/order-stage-history.schema.ts
-  schemas/order-attachment.schema.ts
-  workflows/transition-order.workflow.ts
-  README.md
-```
+NestJS: [модулі](https://docs.nestjs.com/modules), [MongoDB](https://docs.nestjs.com/techniques/mongodb). У вихідному концептуальному документі запропоновано PostgreSQL; реалізація зберігає погоджений вибір MongoDB.
 
-Поки що DTO згруповані в одному файлі-заготовці. Під час реалізації створюємо конкретні `create-order.dto.ts`, `update-order.dto.ts`, `list-orders-query.dto.ts`, `order-response.dto.ts`. Контролери можна розділити за ресурсами в межах модуля, коли вони отримають маршрути. Не створюємо всі CRUD-файли наперед.
+## Відповідальність
 
-## Статус каркаса
+Контролер визначає маршрут, DTO, Swagger та доступ. Сервіс перевіряє правила фічі. Workflow координує критичну операцію. Конкретний repository володіє Mongoose-моделлю; спільний `ResourceRepository` містить тільки повторювану механіку списків, читання та запису, без бізнес-переходів.
 
-`*.module.ts` — реальні NestJS-модулі, підключені до AppModule. Бізнес-модулі порожні: без контролерів, провайдерів та реєстрації схем. Файли з `export {}` — позначені заготовки, а не готові класи. Наявність guard-файлу не означає наявність захисту.
+DTO не є схемами бази. Є окремі request, query та response DTO; `whitelist` + `forbidNonWhitelisted` відхиляють сторонні поля. PATCH використовує PartialType з валідацією null: null не очищає обов’язкові поля.
 
-Реалізовані лише bootstrap, Swagger, глобальна валідація, опційне підключення MongoDB та `GET /`. Зберігаються `/docs` і `/docs-json`. Майбутній `/api/v1` зараз не вмикається, щоб не змінювати наявний маршрут. `GET /` — liveness, не readiness бази даних.
+Для перехресних перевірок посилань використовується `ReferenceService`; оновлення й координація — через імпортовані модулі та їхні провайдери. Reporting і workflow переходу замовлення читають зареєстровані моделі через connection; вони не отримують їх через глобальний бізнес-модуль. Циклів DI та `forwardRef()` немає.
 
-## Розподіл відповідальності
+## Зберігання
 
-- Controller: HTTP, DTO, Swagger, коди відповіді, виклик сервісу. Не виконує запитів до Mongoose.
-- DTO: класи з class-validator та Swagger-декораторами; окремі вхідні й вихідні контракти. Schema не замінює DTO.
-- Service: бізнес-правила, перевірка дозволених операцій, взаємодія з власним repository.
-- Workflow: операція з кількома кроками/модулями (конвертація заявки, погодження, проведення складу). Додаємо Injectable-клас і реєструємо лише з реальною реалізацією.
-- Repository: запити Mongoose, індекси в схемах, підтримка переданого ClientSession; не відкриває нову незалежну транзакцію всередині workflow.
-- Schema: персистентна модель конкретного модуля; реєстрація через `MongooseModule.forFeature()` у власному модулі.
-- Infrastructure: з’єднання, транзакції, S3; не містить бізнес-правил.
-- Common: тільки справді спільні HTTP-примітиви. Статуси замовлень, геометрія й складська арифметика залишаються у своїх модулях.
+- ObjectId зберігається як `_id`, у HTTP — `id: string`.
+- Date UTC у persistence, ISO 8601 у HTTP; timestamps генерує сервер.
+- Decimal128 у persistence, десяткові рядки у HTTP; розрахунки виконуються Decimal.js із ROUND_HALF_UP. Гроші у запитах мають до двох десяткових знаків, кількості — до чотирьох.
+- Рядки кошторисів, складських рухів, склад каталожних позицій і media портфоліо — обмежені вкладені масиви. Максимум 200 елементів.
+- Кімнати, версії замірів/кошторисів, історія етапів/членства, платежі й робочі записи — окремі документи.
+- Унікальні номери/коди/email; compound unique для версій, warehouse/material, активного членства й незакритих змін. Один accepted estimate на order та один order на lead захищені partial unique індексами.
+- Індекси ініціалізуються до приймання запитів. Телефон клієнта не unique. Історичні документи не видаляються каскадно.
 
-Репозиторії конкретні, без generic BaseRepository та обов’язкових інтерфейсів для кожного класу. CQRS, event bus, мікросервіси та додаткові domain/application/infrastructure шари всередині кожної фічі наразі не потрібні.
+## Транзакції та конкуренція
 
-## Межі та залежності
+Потрібен replica set або sharded cluster. `TransactionService` використовує ClientSession.withTransaction зі snapshot read concern, majority write concern, повторенням transient errors і бюджетом 20 секунд. Операції всередині однієї транзакції виконуються послідовно. Після відкату документи перечитуються під час retry.
 
-Імпортуємо модулі, а не чужі repository/schema напряму. Експортуємо лише потрібні операції сервісу. Власник даних відповідає за інваріанти. Не використовуємо `@Global()` для бізнес-модулів або `forwardRef()` як спосіб приховати цикли.
+Конвертація lead атомарно створює customer/order й оновлює lead; повтор повертає існуюче замовлення. Автоматичного злиття клієнтів за телефоном немає.
 
-Напрямки майбутніх залежностей:
+Зміна order.stage та історія — одна транзакція. Перед measured потрібен замір кожної кімнати; перед approved — accepted estimate. Дозволені прямі переходи послідовної воронки та cancelled з незавершених етапів. Етап оплати не змішується з виробничим.
 
-- auth → users; користувачі не залежать від auth;
-- leads → customers, orders для конвертації; orders зберігає leadId, але не імпортує leads;
-- orders → customers; measurements → orders для перевірки кімнати;
-- estimates → orders, measurements, catalog;
-- scheduling → orders, employees;
-- workforce → employees, orders, scheduling, catalog;
-- inventory → catalog, orders, employees;
-- production → orders, measurements, catalog, inventory;
-- payments → orders, estimates;
-- content → media; orders → media для вкладень;
-- calculations → catalog; публічні leads можуть приймати серверний calculation snapshot;
-- reporting → вузькі read-сервіси потрібних модулів; бізнес-модулі не залежать від reporting.
+Нові кімнати та зміни кімнат блокуються після approval. Версії замірів незмінні; нову версію можна додати до незакритого замовлення. Parent revision лічильники серіалізують зміни зі змінами стану замовлення; вони не потрапляють у HTTP.
 
-Це план, не додані порожні DI-залежності. Якщо сценарій створює цикл, переносимо координацію в модуль-споживач або окремий workflow, не відкриваємо взаємний доступ до всіх моделей.
+Кошторис зберігає snapshot назви, ціни й планової собівартості. Для каталожного рядка ціна/собівартість обчислюються сервером; manual рядок потребує явних значень. Редагування тільки draft. Accepted estimate не змінюється; наступна версія при прийнятті атомарно supersede попередню. Конкурентне прийняття серіалізується через order; partial unique index захищає від двох accepted.
 
-## Публічний сайт і ERP
+Post inventory атомарно змінює balance та status документа. Списання використовує умову quantity >= витрата, тому конкурентні запити не роблять залишок від’ємним. Повторний post не списує вдруге. Reverse створює компенсуючий adjustment, проводить його й позначає оригінал reversed; повтор повертає вже створений reversal. Якщо компенсація зробить залишок від’ємним, відкат скасовує всі зміни.
 
-Маршрути з вихідного опису реалізовуватимуться під `/api/v1`. Public-контролери лежать поруч зі своїм бізнес-модулем: content, leads, calculations. Другого дубльованого шару бізнес-логіки для сайту не буде.
+Refund completed не може перевищити суму успішних оплат мінус повернення. Зміни фінансів серіалізуються через order. Completed/failed/cancelled payments незмінні; помилку успішної оплати виправляють refund. Це ручний облік, без провайдера оплати.
 
-ERP CRUD і команди використовують authentication + roles; public-маршрути мають окремі DTO, ліміти та контрольовані поля відповіді. Публічний контент повертає лише опубліковані записи. Декоратор Public і глобальну auth-політику слід додати під час реалізації auth; зараз вони не активні.
+## Геометрія та розрахунки
 
-Захист, CORS для двох сайтів, rate limiting, єдиний формат помилок, pagination та валідація environment реалізуються окремо з конкретними контрактами. Секрети не зберігаються у коді. Не додаємо фіктивних конфігів JWT/S3 без обраних параметрів.
+Координати вершин — цілі міліметри; вершини йдуть послідовно по контуру, без повторення першої в кінці. Самоперетин заборонений. Rectangle має 4 прямі кути; L shape — 6 ортогональних вершин; polygon — 3–100 вершин.
 
-## Адаптація моделі до MongoDB
+Площу, периметр і кількість кутів рахує сервер. **Обране правило усадки — лінійне:** cuttingArea = area × (1 − shrinkagePercent / 100)². Це явне MVP-рішення для неоднозначної формули вихідного документа; його слід підтвердити з виробництвом перед практичним використанням. Production job завжди посилається на конкретний measurementId. Фактичну витрату фіксує complete, а складське списання оформлюється окремим рухом.
 
-Попередній вибір користувача — MongoDB + Mongoose, тому рекомендація PostgreSQL у вихідному документі не змінює стек автоматично.
+Публічний калькулятор працює тільки з активними area/perimeter/quantity позиціями каталогу, не manual. Він не приймає ціну/підсумок із браузера й не видає попередній розрахунок за погоджений кошторис.
 
-- Базові `_id`: ObjectId; API згодом віддає `id` як string. Час — Date UTC, timestamps Mongoose. UUID вводимо лише за потреби інтеграції.
-- Гроші та дробові кількості: Decimal128 у persistence, десяткові рядки в HTTP. Обчислення мають використовувати погоджену decimal-бібліотеку або цілі мінімальні одиниці, не звичайну арифметику JS float. Бібліотеку та округлення ще не обрано.
-- JSONB → типізовані вкладені об’єкти Mongoose. Геометрія: координати в міліметрах; формулу усадки потрібно узгодити.
-- Вкладені обмежені масиви: estimate items, stock movement items, catalog material/service compositions, portfolio media references. Окремі SQL join-таблиці для них не створюємо. Ліміти розміру масивів визначаємо до реалізації.
-- Окремі документи: кімнати, версії замірів/кошторисів, історія етапів, історія членства бригад, платежі, виїзди, виробничі завдання, робочі записи та вкладення замовлень. Не накопичуємо нескінченну історію в одному order-документі.
-- Посилання не дають SQL foreign key: перевірки існування й політики деактивації/видалення реалізує власник сценарію. Історичні записи не видаляються каскадно.
-- План індексів: unique order.number, material.sku, catalog-item.code, service.code, user.email (нормалізація); unique orderId+version для estimate, roomId+version для measurement; partial unique leadId в orders за наявності значення; unique warehouseId+materialId для balance/settings. Телефон клієнта не unique. Індекси календаря та фільтрів визначаємо за запитами.
-- MongoDB multi-document transactions потребують replica set або sharded cluster. Для локальних транзакцій standalone MongoDB недостатньо. Перед реалізацією перевіряємо обмеження й конфігурацію deployment.
+## Доступ і файли
 
-## Критичні бізнес-операції
+Глобальні guards: shared Mongo-backed rate limit → JWT → roles. Типово доступ тільки admin; ERP-контролери явно розширюють ролі. Public endpoints позначені явно. JWT HS256 діє годину, issuer/audience перевіряються; роль і active-стан перечитуються з бази для кожного захищеного запиту. Паролі зберігаються як salted scrypt hash і ніколи не серіалізуються.
 
-Конвертація lead має створити/вибрати customer, створити order й оновити lead в одній транзакції. Унікальний leadId і повторюваний результат захищатимуть від дублювання при retry.
+Публічна реєстрація відсутня. Першого адміністратора можна створити bootstrap environment. Login обмежений 10 запитами/хв/IP; усі public API разом — 60/хв/IP. Fixed-window лічильники з TTL спільні для Lambda-інстансів; це не розподілений sliding-window limiter. Request.ip береться від Express без довіри довільному X-Forwarded-For.
 
-Перехід order.stage та запис історії — одна транзакція із перевіркою попереднього стану. Етап замовлення, статус виїзду та стан оплати незалежні.
+S3 опційний. Сервер генерує власний storageKey та presigned PUT на 5 хвилин, зберігає pending metadata, а confirm перевіряє ContentLength/ContentType через HeadObject. Дозволені JPEG, PNG, WebP, PDF до 20 MiB. Download вимагає ready. Public download дозволений тільки для файла, на який посилається опубліковане portfolio. Підписана URL діє до завершення строку навіть після зняття публікації. MIME перевіряється за metadata, сканування вмісту не реалізоване.
 
-Кошторис зберігає назви, ціни й собівартість як snapshot. Прийнята версія незмінна; зміни створюють наступну версію. Production job посилається на конкретний measurement, а не останній доступний замір.
+## Пагінація та тести
 
-Post inventory: перевірка статусу/залишку, конкурентно безпечна зміна balance, фіксація руху в одній транзакції. Reverse створює зворотний рух зі зв’язком з оригіналом. Повторний запит не повинен списувати двічі.
+Усі списки повертають items + meta, використовують whitelist полів, стабільний id tie-breaker та обмежений limit. MongoDB-списки рахують total та items одним aggregation/facet. Offset pagination не є незмінним snapshot між різними HTTP-запитами при паралельних змінах даних.
 
-Підсумки оплат та борги обчислюються з прийнятого кошторису й успішних payment/refund. Зміни бригади не переписують минулі роботи. Ставка й сума виробітку зберігаються snapshot.
-
-Reporting виконує агреговані читання; окремих вручну змінюваних dashboard-колекцій немає. Публічний calculator рахує на сервері, результат браузера не є погодженою сумою.
-
-## Розвиток і перевірки
-
-1. Auth/users та контроль доступу до ERP.
-2. Catalog + calculations + public leads, customers/orders.
-3. Employees/scheduling + rooms/measurements.
-4. Estimates та погодження.
-5. Inventory/production/workforce.
-6. Payments, content/media, reporting — відповідно до продуктового пріоритету.
-
-Unit-тести для правил розміщуємо біля сервісу/workflow (`*.spec.ts`), інтеграційні транзакційні тести — біля repository, HTTP e2e — у `test/e2e/`. Немає порожніх test-файлів або доданого тестового framework: додаємо разом із реальною логікою. Транзакції перевіряємо на replica set; локальний smoke test без MongoDB цього не доводить.
+`test/e2e/api.test.cjs` запускає реальну тимчасову MongoDB replica set. Перевіряються HTTP-контракти, захист, відсутність витоку hash, усі списки, конкурентні фінансові/складські операції, rollback, snapshots, публікація й формули. S3 та реальний AWS deployment потребують окремої перевірки з налаштованими сервісами.

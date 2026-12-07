@@ -1,7 +1,5 @@
 # workforce
 
-Work shifts and performed work.
+Реалізовані ресурси: `work-shifts`, `work-logs`.
 
-Заплановано: open/close shifts; completed work with rate snapshots.
-
-Модуль підключений, але порожній. Решта TypeScript-файлів — позначені заготовки, без реалізації та HTTP-маршрутів.
+DTO, перевірки, Mongoose-моделі та HTTP-маршрути підключені у модулі. Доступ, команди, сортування й обмеження описані в [API](../../../docs/api.md) та [архітектурі](../../../docs/architecture.md).

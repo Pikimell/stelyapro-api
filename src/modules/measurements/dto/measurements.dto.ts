@@ -1,3 +1,38 @@
-// Planned: Request/response DTO classes with validation and Swagger decorators: create immutable measurement versions; geometry and fixture validation. Split by operation on implementation.
-// Scaffold only; not implemented or registered as a provider/route/schema.
-export {};
+import { ApiProperty } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsDefined,
+  IsInt,
+  Max,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import { Field } from '../../../common/validation/fields';
+export class PointDto {
+  @ApiProperty({ description: 'Millimetres' }) @IsInt() @Min(-1000000) @Max(1000000) x!: number;
+  @ApiProperty({ description: 'Millimetres' }) @IsInt() @Min(-1000000) @Max(1000000) y!: number;
+}
+export class GeometryDto {
+  @ApiProperty({ type: [PointDto] })
+  @IsArray()
+  @ArrayMinSize(3)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => PointDto)
+  vertices!: PointDto[];
+}
+export class CreateRoomMeasurementDto {
+  @Field('id', { optional: true }) measuredBy?: string;
+  @Field('date') measuredAt!: string;
+  @Field('enum', { values: ['rectangle', 'l_shape', 'polygon'] }) shapeType!: string;
+  @ApiProperty({ type: GeometryDto })
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => GeometryDto)
+  geometry!: GeometryDto;
+  @Field('object', { optional: true }) fixtures?: Record<string, unknown>;
+  @Field('decimal', { optional: true }) shrinkagePercent?: string;
+}

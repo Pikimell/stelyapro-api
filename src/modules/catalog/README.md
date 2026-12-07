@@ -1,7 +1,5 @@
 # catalog
 
-Materials, services and sellable compositions.
+Реалізовані ресурси: `material-categories`, `materials`, `services`, `catalog-items`.
 
-Заплановано: materials/categories/services/catalog items; embedded material and service compositions.
-
-Модуль підключений, але порожній. Решта TypeScript-файлів — позначені заготовки, без реалізації та HTTP-маршрутів.
+DTO, перевірки, Mongoose-моделі та HTTP-маршрути підключені у модулі. Доступ, команди, сортування й обмеження описані в [API](../../../docs/api.md) та [архітектурі](../../../docs/architecture.md).

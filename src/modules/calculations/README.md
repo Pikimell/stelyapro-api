@@ -1,7 +1,5 @@
 # calculations
 
-Preliminary public calculator.
+Попередній серверний розрахунок ціни за активним каталогом.
 
-Заплановано: server-side pricing from catalog; immutable input/output snapshot for leads.
-
-Модуль підключений, але порожній. Решта TypeScript-файлів — позначені заготовки, без реалізації та HTTP-маршрутів.
+Контракти: [API](../../../docs/api.md).

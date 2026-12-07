@@ -1,7 +1,5 @@
 # users
 
-ERP accounts, separate from employees.
+Реалізовані ресурси: `users`.
 
-Заплановано: create/update/deactivate accounts; roles.
-
-Модуль підключений, але порожній. Решта TypeScript-файлів — позначені заготовки, без реалізації та HTTP-маршрутів.
+DTO, перевірки, Mongoose-моделі та HTTP-маршрути підключені у модулі. Доступ, команди, сортування й обмеження описані в [API](../../../docs/api.md) та [архітектурі](../../../docs/architecture.md).

@@ -1,3 +1,16 @@
-// Planned: Mongoose persistence and session-aware queries: upload/download contracts; S3 metadata; authorization and attachment lifecycle.
-// Scaffold only; not implemented or registered as a provider/route/schema.
-export {};
+import { Injectable } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { ResourceRepository } from '../../common/persistence/resource.repository';
+import { MediaFile } from './schemas/media-file.schema';
+
+@Injectable()
+export class MediaFileRepository extends ResourceRepository<MediaFile> {
+  constructor(@InjectModel(MediaFile.name) model: Model<MediaFile>) {
+    super(model, {
+      sort: ['createdAt', 'updatedAt', 'originalName', 'sizeBytes'],
+      search: ['originalName'],
+      filters: ['status'],
+    });
+  }
+}

@@ -1,3 +1,5 @@
-// Planned: Request/response DTO classes with validation and Swagger decorators: login; current user; ERP route protection. Split by operation on implementation.
-// Scaffold only; not implemented or registered as a provider/route/schema.
-export {};
+import { Field } from '../../../common/validation/fields';
+export class LoginDto {
+  @Field('email') email!: string;
+  @Field('string', { max: 128 }) password!: string;
+}

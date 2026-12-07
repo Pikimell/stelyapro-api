@@ -1,34 +1,31 @@
 # Покриття функціональності
 
-На основі `stelyapro-database-rest-api.md`. Схеми нижче — лише заготовки, не зареєстровані Mongoose-моделі. Назви схем не зобов’язують створювати окрему колекцію для кожного вкладеного документа.
+Усі вихідні модулі реалізовані, без порожніх TypeScript-заготовок.
 
-| Модуль | Відповідальність | Схеми |
-|---|---|---|
-| `auth` | ERP authentication, roles and access policies | Без власних колекцій |
-| `users` | ERP accounts, separate from employees | `user` |
-| `customers` | Customer contact information | `customer` |
-| `leads` | Website and manual leads | `lead` |
-| `orders` | Orders, rooms and stage history | `order`, `room`, `order-stage-history`, `order-attachment` |
-| `measurements` | Versioned room drawings and geometry | `room-measurement` |
-| `catalog` | Materials, services and sellable compositions | `material`, `material-category`, `service`, `catalog-item` |
-| `estimates` | Versioned estimates with frozen price snapshots | `estimate` |
-| `employees` | Employees, teams and historical team membership | `employee`, `team`, `team-member` |
-| `scheduling` | Measurement and installation visits | `appointment` |
-| `workforce` | Work shifts and performed work | `work-shift`, `work-log` |
-| `inventory` | Warehouse movements, balances and thresholds | `warehouse`, `stock-movement`, `stock-balance`, `warehouse-material-setting` |
-| `production` | Production jobs tied to exact measurement versions | `production-job` |
-| `payments` | Recorded customer payments and refunds | `payment` |
-| `content` | Published website content and editorial drafts | `ceiling-solution`, `portfolio-project`, `testimonial`, `faq-item` |
-| `media` | File metadata and storage access | `media-file` |
-| `calculations` | Preliminary public calculator | Без власних колекцій |
-| `reporting` | Read-only derived ERP metrics | Без власних колекцій |
+| Модуль | Ресурси |
+|---|---|
+| `catalog` | `material-categories`, `materials`, `services`, `catalog-items` |
+| `content` | `solutions`, `portfolio`, `testimonials`, `faq` |
+| `customers` | `customers` |
+| `employees` | `employees`, `teams`, `team-members` |
+| `estimates` | `estimates` |
+| `inventory` | `warehouses`, `stock-movements`, `stock-balances`, `warehouse-material-settings` |
+| `leads` | `leads` |
+| `measurements` | `measurements` |
+| `media` | `media` |
+| `orders` | `orders`, `rooms`, `order-stage-history`, `order-attachments` |
+| `payments` | `payments` |
+| `production` | `production-jobs` |
+| `scheduling` | `appointments` |
+| `users` | `users` |
+| `workforce` | `work-shifts`, `work-logs` |
+| `auth` | login, me, JWT/roles/rate limits |
+| `calculations` | попередній серверний розрахунок |
+| `reporting` | dashboard, order-financials, debts, low-stock |
+| `health` | GET / |
 
-`health` містить єдиний реалізований маршрут `GET /`.
+Замість окремих SQL join-таблиць склад каталожних позицій, рядки кошторисів/складу та media портфоліо зберігаються вкладеними документами. Order attachments і team membership залишаються окремими колекціями.
 
-## Розширення після MVP
+## За межами поточного MVP
 
-- `workforce`: employee-pay-rate, payroll-period, payroll-entry — додавати після визначення правил зарплати.
-- `inventory`: material-roll, roll-remnant — додавати при обліку рулонів і обрізків.
-- `payments`: інтеграція провайдера, webhook та ідемпотентність — після вибору провайдера.
-
-Ці розширення зарезервовані відповідальністю модулів, але файли схем для непогоджених моделей поки не створюються.
+Повний payroll (employee-pay-rates, payroll-periods, payroll-entries), рулони/обрізки та інтеграція платіжного провайдера у вихідному документі відкладені. Поточні модулі містять фактичний виробіток, площі складських матеріалів і ручний облік payment/refund; додаткові підсистеми не імітуються.

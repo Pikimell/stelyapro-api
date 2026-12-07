@@ -1,3 +1,19 @@
-// Planned: Request/response DTO classes with validation and Swagger decorators: server-side pricing from catalog; immutable input/output snapshot for leads. Split by operation on implementation.
-// Scaffold only; not implemented or registered as a provider/route/schema.
-export {};
+import { ApiProperty } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, ArrayMinSize, IsArray, ValidateNested } from 'class-validator';
+import { Field } from '../../../common/validation/fields';
+export class CalculationItemDto {
+  @Field('id') catalogItemId!: string;
+  @Field('decimal', { optional: true }) areaM2?: string;
+  @Field('decimal', { optional: true }) perimeterM?: string;
+  @Field('decimal', { optional: true }) quantity?: string;
+}
+export class CalculateDto {
+  @ApiProperty({ type: [CalculationItemDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => CalculationItemDto)
+  items!: CalculationItemDto[];
+}

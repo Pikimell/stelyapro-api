@@ -1,7 +1,5 @@
 # content
 
-Published website content and editorial drafts.
+Реалізовані ресурси: `solutions`, `portfolio`, `testimonials`, `faq`.
 
-Заплановано: ERP editing and published-only website reads; embedded ordered portfolio media references.
-
-Модуль підключений, але порожній. Решта TypeScript-файлів — позначені заготовки, без реалізації та HTTP-маршрутів.
+DTO, перевірки, Mongoose-моделі та HTTP-маршрути підключені у модулі. Доступ, команди, сортування й обмеження описані в [API](../../../docs/api.md) та [архітектурі](../../../docs/architecture.md).

@@ -1,3 +1,12 @@
-// Planned: Request/response DTO classes with validation and Swagger decorators: create/update/deactivate accounts; roles. Split by operation on implementation.
-// Scaffold only; not implemented or registered as a provider/route/schema.
-export {};
+import { PartialType } from '@nestjs/swagger';
+import { MinLength } from 'class-validator';
+import { ROLES } from '../../../common/decorators/roles.decorator';
+import { Field } from '../../../common/validation/fields';
+export class CreateUserDto {
+  @Field('email') email!: string;
+  @Field('string', { max: 120 }) displayName!: string;
+  @Field('enum', { values: ROLES }) role!: string;
+  @Field('boolean', { optional: true }) isActive?: boolean;
+  @Field('string', { max: 128 }) @MinLength(12) password!: string;
+}
+export class UpdateUserDto extends PartialType(CreateUserDto, { skipNullProperties: false }) {}

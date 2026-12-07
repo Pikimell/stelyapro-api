@@ -1,3 +1,11 @@
-// Planned: Mongoose material-category schema; fields and indexes follow docs/architecture.md and the source specification.
-// Scaffold only; not implemented or registered as a provider/route/schema.
-export {};
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+
+@Schema({ timestamps: true, strict: 'throw', collection: 'material_categories' })
+export class MaterialCategory {
+  @Prop({ type: String, required: true })
+  name!: string;
+  createdAt!: Date;
+  updatedAt!: Date;
+}
+export const MaterialCategorySchema = SchemaFactory.createForClass(MaterialCategory);
+MaterialCategorySchema.index({ createdAt: -1, _id: -1 });

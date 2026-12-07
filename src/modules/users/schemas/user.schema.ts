@@ -1,3 +1,23 @@
-// Planned: Mongoose user schema; fields and indexes follow docs/architecture.md and the source specification.
-// Scaffold only; not implemented or registered as a provider/route/schema.
-export {};
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+
+@Schema({ timestamps: true, strict: 'throw', collection: 'users' })
+export class User {
+  @Prop({ type: String, required: true, unique: true })
+  email!: string;
+  @Prop({ type: String, required: true })
+  displayName!: string;
+  @Prop({
+    type: String,
+    enum: ['admin', 'manager', 'warehouse', 'measurer', 'installer'],
+    required: true,
+  })
+  role!: string;
+  @Prop({ type: Boolean, default: true })
+  isActive!: boolean;
+  @Prop({ type: String, required: true, select: false })
+  passwordHash!: string;
+  createdAt!: Date;
+  updatedAt!: Date;
+}
+export const UserSchema = SchemaFactory.createForClass(User);
+UserSchema.index({ createdAt: -1, _id: -1 });

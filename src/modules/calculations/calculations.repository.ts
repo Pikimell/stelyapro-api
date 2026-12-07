@@ -1,3 +1,6 @@
-// Planned: Mongoose persistence and session-aware queries: server-side pricing from catalog; immutable input/output snapshot for leads.
-// Scaffold only; not implemented or registered as a provider/route/schema.
-export {};
+import { Injectable } from '@nestjs/common';
+import { CatalogItemRepository } from '../catalog/catalog.repository';
+@Injectable()
+export class CalculationsRepository {
+  constructor(readonly catalog: CatalogItemRepository) {}
+}

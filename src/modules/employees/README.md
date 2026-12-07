@@ -1,7 +1,5 @@
 # employees
 
-Employees, teams and historical team membership.
+Реалізовані ресурси: `employees`, `teams`, `team-members`.
 
-Заплановано: employees and teams; membership join/leave history.
-
-Модуль підключений, але порожній. Решта TypeScript-файлів — позначені заготовки, без реалізації та HTTP-маршрутів.
+DTO, перевірки, Mongoose-моделі та HTTP-маршрути підключені у модулі. Доступ, команди, сортування й обмеження описані в [API](../../../docs/api.md) та [архітектурі](../../../docs/architecture.md).
