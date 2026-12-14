@@ -2,6 +2,8 @@
 
 Дата: 7 грудня 2026 року.
 
+> Початкова концепція, а не контракт реалізованого API: нижче використані PostgreSQL, UUID та snake_case. Поточна реалізація використовує MongoDB, ObjectId та camelCase. Актуальна авторизація — HttpOnly AccessToken/RefreshToken cookies, Bearer access JWT, одноразова ротація refresh та серверне відкликання сесій. Дивіться [авторизацію в README](README.md#авторизація-cookies-accesstoken-refreshtoken-та-сесії), [правила API](docs/api.md) та [довідник операцій](docs/reference.md).
+
 ## Основа проєкту
 
 Для двох сайтів потрібна спільна база даних: клієнтський сайт створює заявки, а ERP веде їх через замір, кошторис, виробництво та монтаж.

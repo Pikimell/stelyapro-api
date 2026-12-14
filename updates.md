@@ -11,3 +11,5 @@
 (2026-12-07) - Налаштували першого адміністратора й описали можливості сервера та public/ERP-ендпоінти в README (docs: document server capabilities and endpoint audiences)
 
 (2026-12-07) - Додали HttpOnly cookie авторизацію, ротацію refresh token і відкликання сесій через logout (feat: add cookie sessions with refresh and logout)
+
+(2026-12-14) - Виправили документацію cookie/Bearer авторизації, вимог login, Origin/CSRF та інтеграції фронтенду (docs: align authentication documentation with implementation)

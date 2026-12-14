@@ -37,7 +37,9 @@ npm start
 - `GET /` — liveness.
 - `/docs` — Swagger UI з Bearer authorization.
 - `/docs-json` — актуальна OpenAPI-специфікація.
-- `/api/v1/auth/login` — отримання JWT.
+- `/api/v1/auth/login` — створення cookie-сесії та отримання access JWT.
+- `/api/v1/auth/refresh` — ротація RefreshToken cookie.
+- `/api/v1/auth/logout` — відкликання сесії та очищення cookies.
 - `/api/v1/auth/me` — поточний користувач.
 
 Основні контракти та приклади: [docs/api.md](docs/api.md). Повний знімок API: [docs/openapi.json](docs/openapi.json).
@@ -249,7 +251,7 @@ POST `/api/v1/auth/refresh` та POST `/api/v1/auth/logout` — також ма�
 - Заявка із сайту одразу потрапляє до тієї самої leads-колекції, яку читає менеджер у ERP; окремого перенесення між двома базами немає.
 - У UI зміна status/stage, погодження кошторису, проведення складу й завершення job викликають відповідну команду. Не підміняйте команду довільним PATCH службових полів.
 - Списки читаються посторінково; поля сортування та фільтри беріть із контракту ресурсу. Не всі розділи мають однакові query-параметри.
-- Для upload використовуйте видану S3 URL без Bearer JWT сервера: вона підписана окремо. Bearer потрібен для ERP-кроків отримання metadata/URL та confirm.
+- Для upload використовуйте видану S3 URL без Bearer JWT сервера: вона підписана окремо. Для ERP-кроків отримання metadata/URL та confirm потрібен AccessToken cookie або Bearer access JWT.
 - CORS_ORIGINS має включати origin обох фронтендів. Це налаштування браузерного доступу; реальні права даних перевіряють guards.
 
 ### MVP адмін-панелі: що реалізувати в першу чергу
@@ -258,7 +260,7 @@ POST `/api/v1/auth/refresh` та POST `/api/v1/auth/logout` — також ма�
 
 | # | Розділ | Ендпоінти | Навіщо в MVP |
 |---|---|---|---|
-| 1 | Вхід | `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `POST /api/v1/auth/logout` | Без входу панель недоступна; `me` дає роль поточного користувача |
+| 1 | Вхід | `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout` | Без входу панель недоступна; `me` дає роль поточного користувача |
 | 2 | Клієнти | `GET /api/v1/customers`, `GET /api/v1/customers/:id`, `POST /api/v1/customers`, `PATCH /api/v1/customers/:id` | Список із пошуком, картка, створення й редагування контакту |
 | 3 | Замовлення | `GET /api/v1/orders`, `GET /api/v1/orders/:id`, `POST /api/v1/orders`, `PATCH /api/v1/orders/:id` | Центральна сутність: клієнт, адреса, менеджер, примітки |
 | 4 | Кімнати | `GET /api/v1/orders/:orderId/rooms`, `POST /api/v1/orders/:orderId/rooms`, `PATCH /api/v1/rooms/:id` | Об’єкти розрахунку всередині замовлення |
@@ -269,7 +271,7 @@ POST `/api/v1/auth/refresh` та POST `/api/v1/auth/logout` — також ма�
 | 9 | Працівники й бригади | `GET /api/v1/employees`, `POST /api/v1/employees`, `PATCH /api/v1/employees/:id`, `GET /api/v1/teams`, `POST /api/v1/teams`, `PATCH /api/v1/teams/:id`, `GET /api/v1/teams/:teamId/members`, `POST /api/v1/teams/:teamId/members`, `POST /api/v1/team-members/:id/leave` | Хто їде на замір і монтаж: працівники, склад бригад, вихід зі складу бригади |
 | 10 | Календар виїздів | `GET /api/v1/appointments`, `GET /api/v1/appointments/:id`, `POST /api/v1/appointments`, `PATCH /api/v1/appointments/:id` | Заміри й монтажі на дату й час із бригадою/працівником; фільтр за періодом для календаря |
 
-Створення працівників (`POST/PATCH /api/v1/users`) у MVP можна замінити bootstrap-адміністратором і додати, коли в панелі з’явиться більше одного користувача.
+Створення ERP-акаунтів (`POST /api/v1/users`, `PATCH /api/v1/users/{id}`) у MVP можна замінити bootstrap-адміністратором і додати, коли в панелі з’явиться більше одного користувача.
 
 ## Авторизація: cookies, AccessToken, RefreshToken та сесії
 
@@ -286,7 +288,7 @@ BOOTSTRAP_ADMIN_EMAIL=admin@example.com
 BOOTSTRAP_ADMIN_PASSWORD=<власний пароль від 12 до 128 символів>
 ```
 
-Сервер створює `Administrator`, role=admin, isActive=true у базі MONGODB_URI, якщо email ще не існує. Email нормалізується в lowercase. Існуючий акаунт не отримує новий пароль/роль/active-стан через bootstrap. Для нормального login пароль має бути 12–128 символів; bootstrap сам перевіряє тільки мінімум 12, тому не використовуйте для нього пароль понад 128.
+Сервер створює `Administrator`, role=admin, isActive=true у базі MONGODB_URI, якщо email ще не існує. Email нормалізується в lowercase. Існуючий акаунт не отримує новий пароль/роль/active-стан через bootstrap. Login приймає непорожній рядок пароля до 128 символів; мінімум 12 застосовується при створенні/зміні пароля через users API; bootstrap сам перевіряє тільки мінімум 12, тому не використовуйте для нього пароль понад 128.
 
 Після створення приберіть **обидві** bootstrap-змінні або залиште обидві порожніми. Заданий лише один параметр, невалідний email або короткий пароль зупиняють старт. У Lambda bootstrap відбувається під час ініціалізації застосунку. Якщо локальний API й Lambda використовують ту саму MongoDB, акаунти в них спільні.
 
@@ -430,7 +432,7 @@ Logout не потребує чинного access: він може знайти
 
 Cookies надсилаються браузером автоматично, тому cookie-auth mutation (POST/PATCH/DELETE) додатково перевіряє Origin. Login/refresh/logout також проходять цю перевірку. Дозволені точні origins із CORS_ORIGINS і власний origin API; `Origin: null` та довільний сторонній origin відхиляються з 403. Анонімні website endpoints не починають використовувати ERP-cookie як авторизацію.
 
-Браузер сам додає Origin. Для небраузерного клієнта без Origin, який явно працює з cookie jar, передавайте `X-CSRF-Protection: 1`. Це не пароль і не токен доступу: custom header не дозволяє HTML-формі стороннього сайту обійти CORS preflight та перевірку Origin. Наявний небраузерний login без cookies і Sec-Fetch-Site підтриманий для сумісності.
+Браузер сам додає Origin. Для небраузерного клієнта без Origin, який явно працює з cookie jar, передавайте `X-CSRF-Protection: 1`. Це не пароль і не токен доступу: custom header не дозволяє HTML-формі стороннього сайту обійти CORS preflight та перевірку Origin. Без Origin auth POST дозволений також без auth cookies і без заголовка Sec-Fetch-Site — для сумісності з небраузерними клієнтами. Для GET/HEAD/OPTIONS ця перевірка не виконується. На інших захищених mutation-маршрутах вона виконується лише за наявності непорожнього AccessToken або RefreshToken cookie, навіть якщо запит використовує Bearer. Публічні website-маршрути її оминають. Якщо Origin наданий і не дозволений, X-CSRF-Protection не скасовує відмову.
 
 Для cross-origin браузерних запитів потрібні одночасно:
 

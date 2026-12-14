@@ -20,6 +20,10 @@ Admin має доступ до всього. Manager — до бізнес-ре�
 
 Публічні website-маршрути: /public/solutions, /public/portfolio, /public/testimonials, /public/faq, /public/media/:id/download, /public/calculations, /public/leads. Swagger і GET / також відкриті. Вичерпний опис сесій, cookie-атрибутів, приклади фронтенду та всі конфігураційні параметри наведено в [README](../README.md).
 
+Login DTO: email нормалізується (trim/lowercase), пароль — непорожній рядок до 128 символів без trim. Мінімум 12 символів перевіряється при створенні/зміні пароля в users API, а не при login.
+
+Origin/CSRF guard пропускає GET/HEAD/OPTIONS і публічні website-маршрути. На решті mutation-маршрутів перевіряються auth POST завжди та захищені запити з непорожнім AccessToken/RefreshToken cookie (також із Bearer). Якщо Origin надано, він має збігатися з origin API або CORS_ORIGINS; custom header не обходить заборонений Origin. Без Origin потрібен `X-CSRF-Protection: 1`, або одночасна відсутність auth cookies і Sec-Fetch-Site. CORS вмикається тільки за непорожнього списку origins.
+
 ## Списки
 
 ```http
